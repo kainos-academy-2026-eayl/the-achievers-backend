@@ -86,6 +86,7 @@ module "backend_app" {
   target_port                  = 3000
   external_enabled             = false
   postgres_enabled             = true
+  schedule                     = var.app_schedule
 
   key_vault_secrets = {
     "database-url"      = "${local.key_vault_secrets_url}/database-url"
@@ -114,6 +115,7 @@ module "frontend_app" {
   image                        = "${local.registry_server}/the-achievers-frontend:${var.frontend_image_tag}"
   target_port                  = 3002
   external_enabled             = true
+  schedule                     = var.app_schedule
 
   key_vault_secrets = {
     "session-secret" = "${local.key_vault_secrets_url}/session-secret"

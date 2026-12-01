@@ -68,3 +68,13 @@ variable "postgres_enabled" {
   type        = bool
   default     = false
 }
+
+variable "schedule" {
+  description = "Optional running window as cron expressions; outside it the app scales to zero. null keeps it always on."
+  type = object({
+    start    = string
+    end      = string
+    timezone = string
+  })
+  default = null
+}
