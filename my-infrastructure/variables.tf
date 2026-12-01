@@ -55,3 +55,13 @@ variable "frontend_image_tag" {
     error_message = "frontend_image_tag must be a full 40-character commit SHA, not a mutable tag such as latest."
   }
 }
+
+variable "app_schedule" {
+  description = "Optional running window for both apps (e.g. weekdays 08:00-19:00); outside it they scale to zero. null keeps them always on."
+  type = object({
+    start    = string
+    end      = string
+    timezone = string
+  })
+  default = null
+}

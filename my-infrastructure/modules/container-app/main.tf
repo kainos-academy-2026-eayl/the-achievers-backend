@@ -36,8 +36,23 @@ resource "azurerm_container_app" "this" {
   }
 
   template {
-    min_replicas = 1
+    min_replicas = var.schedule == null ? 1 : 0
     max_replicas = 1
+
+    # No HTTP rule, so requests outside the window don't wake the app.
+    dynamic "custom_scale_rule" {
+      for_each = var.schedule == null ? [] : [var.schedule]
+      content {
+        name             = "working-hours"
+        custom_rule_type = "cron"
+        metadata = {
+          timezone        = custom_scale_rule.value.timezone
+          start           = custom_scale_rule.value.start
+          end             = custom_scale_rule.value.end
+          desiredReplicas = "1"
+        }
+      }
+    }
 
     container {
       name   = var.name
