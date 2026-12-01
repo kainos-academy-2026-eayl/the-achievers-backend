@@ -361,5 +361,5 @@ jobs:
             "acr purge \
               --filter 'the-achievers-backend:^prod-' \
               --filter 'the-achievers-frontend:^prod-' \
-              --ago 0d --keep $KEEP --untagged" \
+              --ago 0d --keep $KEEP" \
             /dev/null
