@@ -19,6 +19,8 @@ concurrency:
 
 env:
   TF_ENVIRONMENT: dev
+  # Trivy scans always run on main, but on PRs only when the "trivycheck" label is attached.
+  RUN_TRIVY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'trivycheck') }}
 
 jobs:
   checks:
@@ -112,6 +114,7 @@ jobs:
 
       # Report-only for now: lists insecure Terraform settings without failing the build.
       - name: Scan Terraform config
+        if: env.RUN_TRIVY == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
@@ -166,6 +169,7 @@ jobs:
 
       # Report-only for now: lists known vulnerabilities without failing the build.
       - name: Scan image
+        if: env.RUN_TRIVY == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: the-achievers-backend:${{ github.sha }}
@@ -209,6 +213,7 @@ jobs:
 
       # Report-only for now: lists known vulnerabilities without failing the build.
       - name: Scan image
+        if: env.RUN_TRIVY == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: the-achievers-frontend:${{ steps.sha.outputs.sha }}
