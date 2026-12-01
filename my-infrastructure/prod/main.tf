@@ -20,6 +20,12 @@ provider "azurerm" {
 }
 
 locals {
+  common_tags = {
+    ownership = "the-achievers"
+    lifecycle = "prod"
+    audit     = "managed-by-terraform"
+  }
+
   location                     = "uksouth"
   backend_resource_group_name  = "rg-achievers-backend-prod"
   frontend_resource_group_name = "rg-achievers-frontend-prod"
@@ -33,12 +39,14 @@ module "resource_group" {
   source              = "../modules/resource-group"
   resource_group_name = local.backend_resource_group_name
   location            = local.location
+  tags                = local.common_tags
 }
 
 module "frontend_resource_group" {
   source              = "../modules/resource-group"
   resource_group_name = local.frontend_resource_group_name
   location            = local.location
+  tags                = local.common_tags
 }
 
 # Secrets are added manually in the portal, never in Terraform.
@@ -47,6 +55,7 @@ module "key_vault" {
   key_vault_name      = local.key_vault_name
   resource_group_name = module.resource_group.resource_group_name
   location            = local.location
+  tags                = local.common_tags
 }
 
 # Will be used by the Container Apps to pull images from ACR and read Key Vault secrets.
@@ -55,6 +64,7 @@ module "managed_identity" {
   name                = local.managed_identity_name
   resource_group_name = module.resource_group.resource_group_name
   location            = local.location
+  tags                = local.common_tags
 }
 
 # Where the prod frontend and backend apps will run once they're added.
@@ -64,4 +74,5 @@ module "container_app_environment" {
   log_analytics_workspace_name   = local.log_analytics_workspace_name
   resource_group_name            = module.resource_group.resource_group_name
   location                       = local.location
+  tags                           = local.common_tags
 }

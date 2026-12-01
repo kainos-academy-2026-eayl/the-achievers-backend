@@ -9,4 +9,5 @@ resource "azurerm_key_vault" "this" {
   rbac_authorization_enabled = true
   soft_delete_retention_days = 7
   purge_protection_enabled   = false
+  tags                       = var.tags
 }

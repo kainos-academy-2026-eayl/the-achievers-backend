@@ -20,6 +20,12 @@ provider "azurerm" {
 }
 
 locals {
+  common_tags = {
+    ownership = "the-achievers"
+    lifecycle = var.environment
+    audit     = "managed-by-terraform"
+  }
+
   backend_resource_group_name  = "rg-${var.project}-backend-${var.environment}"
   frontend_resource_group_name = "rg-${var.project}-frontend-${var.environment}"
   key_vault_name               = "kv-${var.project}-${var.environment}"
@@ -45,11 +51,13 @@ module "resource_group" {
   source              = "./modules/resource-group"
   resource_group_name = local.backend_resource_group_name
   location            = var.location
+  tags                = local.common_tags
 }
 module "frontend_resource_group" {
   source              = "./modules/resource-group"
   resource_group_name = local.frontend_resource_group_name
   location            = var.location
+  tags                = local.common_tags
 }
 # Secrets are added manually in the portal, never in Terraform.
 module "key_vault" {
@@ -57,6 +65,7 @@ module "key_vault" {
   key_vault_name      = local.key_vault_name
   resource_group_name = module.resource_group.resource_group_name
   location            = var.location
+  tags                = local.common_tags
 }
 # Used by the Container Apps to pull images from ACR and read Key Vault secrets.
 module "managed_identity" {
@@ -64,6 +73,7 @@ module "managed_identity" {
   name                = local.managed_identity_name
   resource_group_name = module.resource_group.resource_group_name
   location            = var.location
+  tags                = local.common_tags
 }
 # Shared by the frontend and backend apps so they can talk to each other privately.
 module "container_app_environment" {
@@ -72,6 +82,7 @@ module "container_app_environment" {
   log_analytics_workspace_name   = local.log_analytics_workspace_name
   resource_group_name            = module.resource_group.resource_group_name
   location                       = var.location
+  tags                           = local.common_tags
 }
 # The identity's AcrPull and Key Vault Secrets User roles were assigned manually
 # by an admin, because the pipeline's service principal can't assign roles.
@@ -87,6 +98,7 @@ module "backend_app" {
   external_enabled             = false
   postgres_enabled             = true
   schedule                     = var.app_schedule
+  tags                         = local.common_tags
 
   key_vault_secrets = {
     "database-url"      = "${local.key_vault_secrets_url}/database-url"
@@ -116,6 +128,7 @@ module "frontend_app" {
   target_port                  = 3002
   external_enabled             = true
   schedule                     = var.app_schedule
+  tags                         = local.common_tags
 
   key_vault_secrets = {
     "session-secret" = "${local.key_vault_secrets_url}/session-secret"

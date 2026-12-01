@@ -13,3 +13,8 @@ variable "resource_group_name" {
 variable "location" {
   type = string
 }
+
+variable "tags" {
+  type    = map(string)
+  default = {}
+}
