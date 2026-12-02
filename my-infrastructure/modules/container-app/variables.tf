@@ -80,7 +80,7 @@ variable "schedule" {
 }
 
 variable "health_probe_path" {
-  description = "HTTP path for liveness and readiness probes. Null disables probes."
+  description = "HTTP path for startup, liveness and readiness probes. Null disables probes."
   type        = string
   default     = null
 }
