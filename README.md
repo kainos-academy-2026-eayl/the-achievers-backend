@@ -271,6 +271,21 @@ docker stop achievers-backend      # stop the container
 docker rm achievers-backend        # remove it before running again
 ```
 
+## Deploying to prod
+
+Merges to `main` deploy only to dev. To promote a backend image to prod, add
+the `deploy-prod` label to a **merged** PR. The
+[Promote to prod](.github/workflows/promote-prod.yml) workflow deploys the
+image CI built for that PR's merge commit, without rebuilding it, after a
+reviewer approves the `prod` environment. The prod frontend keeps its current
+image. To roll back, add the label to an earlier merged PR. To redeploy the
+same PR, remove the label and add it again.
+
+The workflow always uses `main`'s Terraform, so a rollback changes only the
+image, not settings such as health probes. Check the older image still works
+with the current settings first. Each deploy restarts the Postgres sidecar, so
+the prod database is reset.
+
 ## Shopping cart
 
 The API defaults to **http://localhost:3000** (`PORT` can override this).
