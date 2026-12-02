@@ -11,14 +11,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: terraform-prod
-  cancel-in-progress: false
-
 jobs:
   promote:
     name: Deploy backend image to prod
     if: github.event.label.name == 'deploy-prod' && github.event.pull_request.merged == true
+    concurrency:
+      group: terraform-prod
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     # Required reviewers on this environment gate who can deploy, since anyone
     # with triage access can add labels.
