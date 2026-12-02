@@ -1,0 +1,281 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "# The Achievers - Container Apps health\nConsole and system logs from the Container Apps environment's Log Analytics workspace."
+      },
+      "name": "title"
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ],
+        "parameters": [
+          {
+            "id": "time-range",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 86400000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 259200000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 2592000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "app",
+            "version": "KqlParameterItem/1.0",
+            "name": "App",
+            "label": "Container app",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "union ContainerAppConsoleLogs_CL, ContainerAppSystemLogs_CL\n| where TimeGenerated {TimeRange}\n| where isnotempty(ContainerAppName_s)\n| distinct ContainerAppName_s\n| order by ContainerAppName_s asc",
+            "timeContextFromParameter": "TimeRange",
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces",
+            "crossComponentResources": [
+              "${workspace_id}"
+            ]
+          },
+          {
+            "id": "container",
+            "version": "KqlParameterItem/1.0",
+            "name": "Container",
+            "label": "Container",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| distinct ContainerName_s\n| order by ContainerName_s asc",
+            "timeContextFromParameter": "TimeRange",
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "showDefault": false
+            },
+            "defaultValue": "value::all",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces",
+            "crossComponentResources": [
+              "${workspace_id}"
+            ]
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      }
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let console = ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| where ContainerName_s in ({Container});\nlet system = ContainerAppSystemLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App});\nunion\n  (console | summarize Value = count() | extend Metric = 'Log lines', Order = 1),\n  (console | where Stream_s == 'stderr' or Log_s matches regex @'(?i)\\b(error|exception|fatal|failed|unhandled)\\b' | summarize Value = count() | extend Metric = 'Error lines', Order = 2),\n  (system | where Type_s != 'Normal' | summarize Value = count() | extend Metric = 'Platform warnings', Order = 3),\n  (system | where Reason_s in ('ContainerStarted') | summarize Value = count() | extend Metric = 'Container starts', Order = 4),\n  (system | where Reason_s == 'RevisionUpdate' | summarize Value = count() | extend Metric = 'Revision updates', Order = 5)\n| order by Order asc\n| project Metric, Value",
+        "size": 4,
+        "title": "Summary",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "tiles",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ],
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Metric",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Value",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "maximumSignificantDigits": 3
+              }
+            }
+          },
+          "showBorder": true
+        }
+      },
+      "name": "summary-tiles"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| where ContainerName_s in ({Container})\n| summarize Lines = count() by ContainerAppName_s, bin(TimeGenerated, {TimeRange:grain})",
+        "size": 0,
+        "title": "Log volume by app",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "timechart",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ]
+      },
+      "name": "log-volume",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| where ContainerName_s in ({Container})\n| where Stream_s == 'stderr' or Log_s matches regex @'(?i)\\b(error|exception|fatal|failed|unhandled)\\b'\n| summarize Errors = count() by ContainerAppName_s, bin(TimeGenerated, {TimeRange:grain})",
+        "size": 0,
+        "title": "Error lines by app (stderr or error keywords)",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "timechart",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ]
+      },
+      "name": "error-volume",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| where ContainerName_s in ({Container})\n| where Stream_s == 'stderr' or Log_s matches regex @'(?i)\\b(error|exception|fatal|failed|unhandled)\\b'\n| where isnotempty(trim(@'\\s', Log_s))\n| summarize Count = count(), LastSeen = max(TimeGenerated) by ContainerAppName_s, ContainerName_s, Message = substring(Log_s, 0, 300)\n| top 25 by Count desc",
+        "size": 0,
+        "title": "Most frequent error lines",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ]
+      },
+      "name": "top-errors",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppConsoleLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| where ContainerName_s in ({Container})\n| where Stream_s == 'stderr' or Log_s matches regex @'(?i)\\b(error|exception|fatal|failed|unhandled)\\b'\n| where isnotempty(trim(@'\\s', Log_s))\n| project TimeGenerated, ContainerAppName_s, ContainerName_s, RevisionName_s, Stream_s, Log_s\n| top 100 by TimeGenerated desc",
+        "size": 0,
+        "title": "Recent error lines",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ]
+      },
+      "name": "recent-errors",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppSystemLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| where Type_s != 'Normal'\n| summarize Count = count() by Reason_s, bin(TimeGenerated, {TimeRange:grain})",
+        "size": 0,
+        "title": "Platform warnings by reason (probe failures, crashes, scaling, secret sync)",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "barchart",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ]
+      },
+      "name": "platform-warnings",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppSystemLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| where Reason_s in ('ContainerStarted', 'ContainerTerminated', 'ContainerCrashing', 'BackOff', 'RevisionUpdate', 'ContainerAppReady')\n| summarize Count = count() by Reason_s, bin(TimeGenerated, {TimeRange:grain})",
+        "size": 0,
+        "title": "Container lifecycle (starts, restarts, revisions)",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "barchart",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ]
+      },
+      "name": "lifecycle",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "ContainerAppSystemLogs_CL\n| where TimeGenerated {TimeRange}\n| where ContainerAppName_s in ({App})\n| project TimeGenerated, ContainerAppName_s, RevisionName_s, Type_s, Reason_s, Log_s\n| top 200 by TimeGenerated desc",
+        "size": 0,
+        "title": "Recent platform events",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "${workspace_id}"
+        ]
+      },
+      "name": "system-events"
+    }
+  ],
+  "isLocked": false,
+  "fallbackResourceIds": [
+    "${workspace_id}"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}
