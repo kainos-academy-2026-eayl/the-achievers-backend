@@ -87,6 +87,7 @@ module "backend_app" {
   external_enabled             = false
   postgres_enabled             = true
   schedule                     = var.app_schedule
+  health_probe_path            = "/health"
 
   key_vault_secrets = {
     "database-url"      = "${local.key_vault_secrets_url}/database-url"
