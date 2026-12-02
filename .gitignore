@@ -8,3 +8,4 @@ code_reviews/
 .terraform/
 *.tfstate
 *.tfstate.*
+tfplan
