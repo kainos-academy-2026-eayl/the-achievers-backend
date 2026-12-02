@@ -73,6 +73,14 @@ module "container_app_environment" {
   resource_group_name            = module.resource_group.resource_group_name
   location                       = var.location
 }
+# Health dashboard over the environment's console and system logs.
+module "workbook" {
+  source                     = "./modules/workbook"
+  display_name               = "The Achievers - Container Apps health (${var.environment})"
+  log_analytics_workspace_id = module.container_app_environment.log_analytics_workspace_id
+  resource_group_name        = module.resource_group.resource_group_name
+  location                   = var.location
+}
 # The identity's AcrPull and Key Vault Secrets User roles were assigned manually
 # by an admin, because the pipeline's service principal can't assign roles.
 module "backend_app" {
