@@ -75,6 +75,34 @@ resource "azurerm_container_app" "this" {
           secret_name = env.value
         }
       }
+
+      # Restarts the container if it stops responding.
+      dynamic "liveness_probe" {
+        for_each = var.health_probe_path == null ? [] : [1]
+        content {
+          transport               = "HTTP"
+          port                    = var.target_port
+          path                    = var.health_probe_path
+          initial_delay           = 30
+          interval_seconds        = 10
+          timeout                 = 5
+          failure_count_threshold = 3
+        }
+      }
+
+      # Holds back traffic until the container responds.
+      dynamic "readiness_probe" {
+        for_each = var.health_probe_path == null ? [] : [1]
+        content {
+          transport               = "HTTP"
+          port                    = var.target_port
+          path                    = var.health_probe_path
+          interval_seconds        = 5
+          timeout                 = 3
+          failure_count_threshold = 3
+          success_count_threshold = 1
+        }
+      }
     }
 
     dynamic "volume" {
