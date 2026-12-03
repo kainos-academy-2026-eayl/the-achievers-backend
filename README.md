@@ -273,24 +273,22 @@ docker rm achievers-backend        # remove it before running again
 
 ## Deploying to prod
 
-The **Deploy to prod** job in [CI](.github/workflows/ci.yml) deploys the
-backend image to prod when either:
+Merging to `main` deploys the backend to prod: the **Deploy to prod** job in
+[CI](.github/workflows/ci.yml) runs `terraform plan` and `apply` with the image
+CI just pushed, after a reviewer approves the `prod` environment.
 
-- a merge to `main` passes CI, or
-- an open PR has the `deploy-prod` label. This deploys the PR's unmerged code,
-  and it redeploys on every CI run (each push) while the label stays on.
+Adding the `deploy-prod` label to an open PR only previews the change. The
+**Terraform plan (prod)** job shows what merging would do to prod on every CI
+run while the label stays on, and never applies.
 
 To roll back, add the `deploy-prod` label to an earlier **merged** PR. The
 [Roll back prod](.github/workflows/promote-prod.yml) workflow redeploys the
-image CI built for that PR's merge commit, without rebuilding it. To redeploy
-the same merged PR, remove the label and add it again.
+image CI built for that PR's merge commit, without rebuilding it, using
+`main`'s Terraform so only the image changes. Check the older image still works
+with the current settings first. To redeploy the same merged PR, remove the
+label and add it again.
 
-Every deploy waits for a reviewer to approve the `prod` environment. The prod
-frontend keeps its current image.
-
-Deploys always use `main`'s Terraform, so they change only the image, not
-settings such as health probes. Check an older image still works with the
-current settings before rolling back. Each deploy restarts the Postgres
+The prod frontend keeps its current image. Each deploy restarts the Postgres
 sidecar, so the prod database is reset.
 
 ## Shopping cart

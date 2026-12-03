@@ -12,10 +12,10 @@ permissions:
   contents: read
 
 # Queue main runs so a saved Terraform plan can't go stale before it's applied;
-# cancel superseded runs on PR branches, unless they may be deploying to prod.
+# cancel superseded runs on PR branches.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !contains(github.event.pull_request.labels.*.name, 'deploy-prod') }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   TF_ENVIRONMENT: dev
@@ -235,11 +235,7 @@ jobs:
     name: Push backend image
     runs-on: ubuntu-latest
     needs: [terraform-plan, build-backend-image, build-frontend-image]
-    if: >-
-      github.ref == 'refs/heads/main' ||
-      contains(github.event.pull_request.labels.*.name, 'publish-image') ||
-      (contains(github.event.pull_request.labels.*.name, 'deploy-prod') &&
-       github.event.pull_request.state == 'open')
+    if: github.ref == 'refs/heads/main' || contains(github.event.pull_request.labels.*.name, 'publish-image')
     permissions:
       contents: read
       id-token: write
@@ -358,20 +354,74 @@ jobs:
       - name: Apply
         run: terraform apply -input=false -auto-approve tfplan
 
+  # Preview of what merging would do to prod. Plan only, so it needs no
+  # environment approval and uses the same credentials as the dev plan.
+  terraform-plan-prod:
+    name: Terraform plan (prod)
+    runs-on: ubuntu-latest
+    needs: checks
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'deploy-prod')
+    permissions:
+      contents: read
+      id-token: write
+
+    concurrency:
+      group: terraform-prod
+      cancel-in-progress: false
+      queue: max
+
+    defaults:
+      run:
+        working-directory: my-infrastructure
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # This repo doesn't change the frontend, so keep whatever prod runs now.
+      - name: Get current prod frontend SHA
+        run: |
+          image=$(az containerapp show -n ca-achievers-frontend-prod -g rg-achievers-frontend-prod \
+            --query "properties.template.containers[0].image" -o tsv)
+          echo "FRONTEND_SHA=${image##*:}" >> "$GITHUB_ENV"
+
+      - name: Init backend
+        run: terraform init -input=false -backend-config=environments/prod.backend.hcl
+
+      - name: Plan
+        run: >-
+          terraform plan -input=false -var-file=environments/prod.tfvars
+          -var "backend_image_tag=${{ github.sha }}"
+          -var "frontend_image_tag=$FRONTEND_SHA"
+
   deploy-prod:
     name: Deploy to prod
     runs-on: ubuntu-latest
     needs: [push-backend-image]
-    # Merges to main, and open same-repo PRs labelled deploy-prod (on every run
-    # while the label is attached). Merged PRs are redeployed by promote-prod.yml.
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.state == 'open' &&
-       github.event.pull_request.head.repo.full_name == github.repository &&
-       contains(github.event.pull_request.labels.*.name, 'deploy-prod'))
-    # Required reviewers on this environment gate who can deploy, since anyone
-    # with triage access can add labels.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Required reviewers on this environment gate prod applies.
     environment: prod
     permissions:
       contents: read
@@ -397,11 +447,8 @@ jobs:
       BACKEND_SHA: ${{ github.sha }}
 
     steps:
-      # Always main's Terraform, so a PR deploy changes only the image, not settings.
-      - name: Checkout main
+      - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          ref: main
 
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
