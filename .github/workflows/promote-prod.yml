@@ -1,7 +1,8 @@
 name: Roll back prod
 
 # Add the deploy-prod label to an already-merged PR to redeploy its backend
-# image to prod. Merges and open PRs are deployed by the "Deploy to prod" job in ci.yml.
+# image to prod. Merging a PR that already has the label is deployed by the
+# "Deploy to prod" job in ci.yml.
 on:
   # Runs this file from main, so labelling PRs merged before a change still works.
   # Safe because PR code is never checked out or run; only its merge SHA is read.

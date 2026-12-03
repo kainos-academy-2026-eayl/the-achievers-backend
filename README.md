@@ -273,15 +273,16 @@ docker rm achievers-backend        # remove it before running again
 
 ## Deploying to prod
 
-Merging to `main` deploys the backend to prod: the **Deploy to prod** job in
-[CI](.github/workflows/ci.yml) runs `terraform plan` and `apply` with the image
-CI just pushed, after a reviewer approves the `prod` environment.
+Only PRs with the `deploy-prod` label go to prod. When such a PR is merged to
+`main`, the **Deploy to prod** job in [CI](.github/workflows/ci.yml) runs
+`terraform plan` and `apply` with the image CI just pushed, after a reviewer
+approves the `prod` environment. Merges without the label deploy to dev only.
 
-Adding the `deploy-prod` label to an open PR only previews the change. The
-**Terraform plan (prod)** job shows what merging would do to prod on every CI
-run while the label stays on, and never applies.
+While the label is on an open PR, the **Terraform plan (prod)** job previews
+what merging would do to prod on every CI run, and never applies.
 
-To roll back, add the `deploy-prod` label to an earlier **merged** PR. The
+To deploy a PR that was merged without the label, or to roll back, add the
+`deploy-prod` label to an earlier **merged** PR. The
 [Roll back prod](.github/workflows/promote-prod.yml) workflow redeploys the
 image CI built for that PR's merge commit, without rebuilding it, using
 `main`'s Terraform so only the image changes. Check the older image still works
