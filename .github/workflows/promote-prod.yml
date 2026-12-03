@@ -1,8 +1,14 @@
 name: Promote to prod
 
-# Add the deploy-prod label to a merged PR to deploy its backend image to prod.
-# Label an earlier merged PR to roll back. Merges to main still only deploy dev.
+# Deploys the backend image to prod when either:
+#   - a merge to main finishes CI (which publishes the image), or
+#   - the deploy-prod label is added to a PR. Label an earlier merged PR to roll back.
 on:
+  # Waits for CI rather than the PR closing, so the merge SHA's image exists.
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   # Runs this file from main, so labelling PRs merged before a change still works.
   # Safe because PR code is never checked out or run; only its merge SHA is read.
   pull_request_target:
@@ -14,7 +20,12 @@ permissions:
 jobs:
   promote:
     name: Deploy backend image to prod
-    if: github.event.label.name == 'deploy-prod' && github.event.pull_request.merged == true
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.conclusion == 'success') ||
+      (github.event_name == 'pull_request_target' &&
+       github.event.label.name == 'deploy-prod')
     concurrency:
       group: terraform-prod
       cancel-in-progress: false
@@ -38,7 +49,7 @@ jobs:
       TF_IN_AUTOMATION: "true"
       TF_INPUT: "false"
       ACR_NAME: acraiacademy26
-      BACKEND_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      BACKEND_SHA: ${{ github.event.workflow_run.head_sha || github.event.pull_request.merge_commit_sha }}
 
     steps:
       # Always main's Terraform, so a rollback changes only the image, not settings.

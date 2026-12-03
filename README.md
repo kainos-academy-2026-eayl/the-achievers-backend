@@ -273,13 +273,16 @@ docker rm achievers-backend        # remove it before running again
 
 ## Deploying to prod
 
-Merges to `main` deploy only to dev. To promote a backend image to prod, add
-the `deploy-prod` label to a **merged** PR. The
-[Promote to prod](.github/workflows/promote-prod.yml) workflow deploys the
-image CI built for that PR's merge commit, without rebuilding it, after a
-reviewer approves the `prod` environment. The prod frontend keeps its current
-image. To roll back, add the label to an earlier merged PR. To redeploy the
-same PR, remove the label and add it again.
+The [Promote to prod](.github/workflows/promote-prod.yml) workflow deploys a
+backend image to prod when either:
+
+- a merge to `main` finishes CI successfully, or
+- the `deploy-prod` label is added to a PR.
+
+It deploys the image CI already built for the merge commit, without rebuilding
+it, after a reviewer approves the `prod` environment. The prod frontend keeps
+its current image. To roll back, add the label to an earlier merged PR. To
+redeploy the same PR, remove the label and add it again.
 
 The workflow always uses `main`'s Terraform, so a rollback changes only the
 image, not settings such as health probes. Check the older image still works
