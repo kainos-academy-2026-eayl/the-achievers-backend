@@ -84,6 +84,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      pull-requests: write
 
     concurrency:
       group: terraform-dev
@@ -140,12 +141,46 @@ jobs:
         run: terraform init -input=false -backend-config="environments/${TF_ENVIRONMENT}.backend.hcl"
 
       - name: Plan
+        id: plan
         if: steps.backend_init.outcome == 'success'
+        # Failure is reported in the PR comment, then re-raised by the last step.
+        continue-on-error: true
         env:
           # Must match the tags the push jobs publish.
           TF_VAR_backend_image_tag: ${{ github.sha }}
           TF_VAR_frontend_image_tag: ${{ needs.build-frontend-image.outputs.sha }}
-        run: terraform plan -input=false -var-file="environments/${TF_ENVIRONMENT}.tfvars" -out=tfplan
+        run: |
+          set -o pipefail
+          terraform plan -input=false -no-color -var-file="environments/${TF_ENVIRONMENT}.tfvars" -out=tfplan 2>&1 | tee "${RUNNER_TEMP}/plan.txt"
+
+      - name: Comment plan on PR
+        if: github.event_name == 'pull_request' && steps.backend_init.outcome == 'success'
+        uses: actions/github-script@v7
+        env:
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+          PLAN_FILE: ${{ runner.temp }}/plan.txt
+        with:
+          script: |
+            const fs = require('fs');
+            const max = 60000;
+            let plan = fs.readFileSync(process.env.PLAN_FILE, 'utf8');
+            if (plan.length > max) {
+              plan = plan.slice(0, max) + '\n... output truncated, see the workflow run for the full plan ...';
+            }
+            const failed = process.env.PLAN_OUTCOME !== 'success';
+            const title = failed ? '❌ Terraform plan (dev) failed' : '📖 Terraform plan (dev)';
+            const fence = '````';
+            const body = `### ${title}\n\n<details><summary>Show plan</summary>\n\n${fence}\n${plan}\n${fence}\n\n</details>\n\n*Commit: ${context.sha}*`;
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body,
+            });
+
+      - name: Fail if plan failed
+        if: steps.plan.outcome == 'failure'
+        run: exit 1
 
       - name: Upload plan
         if: steps.backend_init.outcome == 'success'
