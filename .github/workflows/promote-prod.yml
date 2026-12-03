@@ -1,0 +1,82 @@
+name: Roll back prod
+
+# Add the deploy-prod label to an already-merged PR to redeploy its backend
+# image to prod. Merges and open PRs are deployed by the "Deploy to prod" job in ci.yml.
+on:
+  # Runs this file from main, so labelling PRs merged before a change still works.
+  # Safe because PR code is never checked out or run; only its merge SHA is read.
+  pull_request_target:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  promote:
+    name: Redeploy merged PR's backend image to prod
+    if: github.event.label.name == 'deploy-prod' && github.event.pull_request.merged == true
+    concurrency:
+      group: terraform-prod
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    # Required reviewers on this environment gate who can deploy, since anyone
+    # with triage access can add labels.
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+
+    defaults:
+      run:
+        working-directory: my-infrastructure
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      ACR_NAME: acraiacademy26
+      BACKEND_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+
+    steps:
+      # Always main's Terraform, so a rollback changes only the image, not settings.
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Check CI published the image
+        run: az acr repository show --name "$ACR_NAME" --image "the-achievers-backend:$BACKEND_SHA"
+
+      # This repo's PRs don't change the frontend, so keep whatever prod runs now.
+      - name: Get current prod frontend SHA
+        run: |
+          image=$(az containerapp show -n ca-achievers-frontend-prod -g rg-achievers-frontend-prod \
+            --query "properties.template.containers[0].image" -o tsv)
+          echo "FRONTEND_SHA=${image##*:}" >> "$GITHUB_ENV"
+
+      - name: Init backend
+        run: terraform init -input=false -backend-config=environments/prod.backend.hcl
+
+      - name: Plan
+        run: >-
+          terraform plan -input=false -var-file=environments/prod.tfvars
+          -var "backend_image_tag=$BACKEND_SHA"
+          -var "frontend_image_tag=$FRONTEND_SHA"
+          -out=tfplan
+
+      - name: Apply
+        run: terraform apply -input=false -auto-approve tfplan

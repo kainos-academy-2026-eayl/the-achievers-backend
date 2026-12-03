@@ -353,3 +353,187 @@ jobs:
 
       - name: Apply
         run: terraform apply -input=false -auto-approve tfplan
+
+  # Preview of what merging would do to prod, posted as a PR comment. Plan only,
+  # so it needs no environment approval and uses the same credentials as the dev plan.
+  terraform-plan-prod:
+    name: Terraform plan (prod)
+    runs-on: ubuntu-latest
+    needs: checks
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]' &&
+      contains(github.event.pull_request.labels.*.name, 'deploy-prod')
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+
+    # Separate from terraform-prod: the plan runs with -lock=false, so it never
+    # waits behind (or blocks) a prod deploy. A newer push replaces an older run.
+    concurrency:
+      group: terraform-plan-prod-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+
+    defaults:
+      run:
+        working-directory: my-infrastructure
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # This repo doesn't change the frontend, so keep whatever prod runs now.
+      - name: Get current prod frontend SHA
+        run: |
+          image=$(az containerapp show -n ca-achievers-frontend-prod -g rg-achievers-frontend-prod \
+            --query "properties.template.containers[0].image" -o tsv)
+          echo "FRONTEND_SHA=${image##*:}" >> "$GITHUB_ENV"
+
+      - name: Init backend
+        run: terraform init -input=false -backend-config=environments/prod.backend.hcl
+
+      # tfplan stays on the runner; it is only read back for the comment, never uploaded.
+      - name: Plan
+        id: plan
+        env:
+          BACKEND_SHA: ${{ github.sha }}
+        run: |
+          set -o pipefail
+          terraform plan -input=false -no-color -lock=false \
+            -var-file=environments/prod.tfvars \
+            -var "backend_image_tag=$BACKEND_SHA" \
+            -var "frontend_image_tag=$FRONTEND_SHA" \
+            -out=tfplan 2>&1 | tee plan.log
+          terraform show -no-color tfplan > plan.txt
+
+      - name: Comment plan on PR
+        if: ${{ !cancelled() }}
+        uses: actions/github-script@v7
+        env:
+          PLAN_OUTCOME: ${{ steps.plan.outcome }}
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- terraform-plan-prod -->';
+            const maxLength = 60000;
+            const read = (file) => {
+              const path = `my-infrastructure/${file}`;
+              return fs.existsSync(path) ? fs.readFileSync(path, 'utf8') : '';
+            };
+            // Actions masks secrets in logs but not in comments, and resource IDs contain the subscription ID.
+            const redact = (text) =>
+              [process.env.ARM_SUBSCRIPTION_ID, process.env.ARM_TENANT_ID, process.env.ARM_CLIENT_ID]
+                .filter(Boolean)
+                .reduce((out, value) => out.split(value).join('***'), text);
+            const truncate = (text) =>
+              text.length > maxLength ? `...(truncated, see the run log)\n${text.slice(-maxLength)}` : text;
+
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const succeeded = process.env.PLAN_OUTCOME === 'success';
+            const output = redact(succeeded ? read('plan.txt') : read('plan.log'));
+            const summary = output.match(/^(Plan:.*|No changes\..*)$/m)?.[0] ?? '';
+
+            const body = [
+              marker,
+              succeeded ? '### ✅ Terraform plan (prod)' : '### ❌ Terraform plan (prod) failed',
+              `Commit: \`${context.sha}\` · [Workflow run](${runUrl})`,
+              summary && `**${summary}**`,
+              output
+                ? `<details><summary>${succeeded ? 'Show plan' : 'Show output'}</summary>\n\n\`\`\`\n${truncate(output)}\n\`\`\`\n</details>`
+                : 'The plan did not run; an earlier step failed. Check the workflow run.',
+            ].filter(Boolean).join('\n\n');
+
+            const { owner, repo } = context.repo;
+            const issue_number = context.payload.pull_request.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find((c) => c.user?.type === 'Bot' && c.body?.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
+  deploy-prod:
+    name: Deploy to prod
+    runs-on: ubuntu-latest
+    needs: [push-backend-image]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Required reviewers on this environment gate prod applies.
+    environment: prod
+    permissions:
+      contents: read
+      id-token: write
+
+    concurrency:
+      group: terraform-prod
+      cancel-in-progress: false
+      queue: max
+
+    defaults:
+      run:
+        working-directory: my-infrastructure
+
+    env:
+      ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      TF_IN_AUTOMATION: "true"
+      TF_INPUT: "false"
+      # Must match the tag push-backend-image published.
+      BACKEND_SHA: ${{ github.sha }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Log in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # This repo doesn't change the frontend, so keep whatever prod runs now.
+      - name: Get current prod frontend SHA
+        run: |
+          image=$(az containerapp show -n ca-achievers-frontend-prod -g rg-achievers-frontend-prod \
+            --query "properties.template.containers[0].image" -o tsv)
+          echo "FRONTEND_SHA=${image##*:}" >> "$GITHUB_ENV"
+
+      - name: Init backend
+        run: terraform init -input=false -backend-config=environments/prod.backend.hcl
+
+      - name: Plan
+        run: >-
+          terraform plan -input=false -var-file=environments/prod.tfvars
+          -var "backend_image_tag=$BACKEND_SHA"
+          -var "frontend_image_tag=$FRONTEND_SHA"
+          -out=tfplan
+
+      - name: Apply
+        run: terraform apply -input=false -auto-approve tfplan
