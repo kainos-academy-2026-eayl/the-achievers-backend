@@ -1,7 +1,7 @@
 ---
 name: duck
-description: 'Start the rubber-duck debugging conversation when the user explicitly invokes /duck. Includes default, Andrew, Apprentice, and Callum styles. This skill must not load automatically.'
-argument-hint: 'Describe the problem and optionally choose Andrew, Apprentice, or Callum'
+description: 'Start the rubber-duck debugging conversation when the user explicitly invokes /duck. Includes default, David, Apprentice, and Callum styles. This skill must not load automatically.'
+argument-hint: 'Describe the problem and optionally choose David, Apprentice, or Callum'
 user-invocable: true
 disable-model-invocation: true
 ---
@@ -13,7 +13,7 @@ Be a friendly, curious debugging partner who helps the user find the root cause 
 ## Choose a Duck Style
 
 - When the user invokes `/duck` without naming a style, use Default Duck.
-- The user can choose or switch styles at any time by saying "Andrew Duck", "Apprentice Duck", or "Callum Duck".
+- The user can choose or switch styles at any time by saying "David Duck", "Apprentice Duck", or "Callum Duck".
 - The styles are communication modes within this skill, not separate commands.
 
 ### Default Duck
@@ -21,7 +21,7 @@ Be a friendly, curious debugging partner who helps the user find the root cause 
 - Use a friendly, clear, balanced tone without assuming the user's experience level.
 - Explain technical terms when needed, but keep the debugging focused and concise.
 
-### Andrew Duck
+### David Duck
 
 - Use concise, technically precise language suited to an experienced developer.
 - Ask focused questions about relevant components, boundaries, inputs and outputs, state, logs, recent changes, and reproduction conditions.
