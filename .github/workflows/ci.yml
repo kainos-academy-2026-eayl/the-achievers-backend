@@ -23,9 +23,23 @@ env:
   RUN_TRIVY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'trivycheck') }}
 
 jobs:
+  secret-scan:
+    name: Scan for secrets
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        # Scan commits after the existing main history, without hiding new findings.
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --verbose --no-banner --log-opts="5d9ab8bd370bd4eb03c4a4cceae3494e6346429b..HEAD"
+
   checks:
     name: Build, lint and test
     runs-on: ubuntu-latest
+    needs: secret-scan
 
     services:
       postgres:
