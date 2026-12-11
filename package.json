@@ -14,6 +14,7 @@
     "format": "biome format --write src tests",
     "format:check": "biome format src tests",
     "test": "vitest run",
+    "check:deps": "node scripts/check-dependencies.mjs",
     "migrate": "npx prisma migrate dev",
     "seed": "npx prisma db seed",
     "migrateExisting": "npx prisma migrate deploy"
@@ -37,7 +38,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "argon2": "^0.45.1",
-    "dotenv": "17.4.2",
+    "dotenv": "18.0.10",
     "express": "5.2.1",
     "jose": "^6.1.0",
     "pg": "^8.23.1",

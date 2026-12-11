@@ -271,6 +271,52 @@ docker stop achievers-backend      # stop the container
 docker rm achievers-backend        # remove it before running again
 ```
 
+## Dependency check
+
+The first job in [`.github/workflows/ci.yml`](.github/workflows/ci.yml),
+`dependency-check`, runs `node scripts/check-dependencies.mjs`. The `checks` job
+needs it and every other job descends from `checks`, so if it fails nothing else in
+the pipeline runs.
+
+It fails when any of these is true:
+
+| Check | Fails when | Source |
+| --- | --- | --- |
+| Outdated | A direct dependency is a **major** version behind the latest release. Minor/patch lag and pre-release (`-rc`, `-beta`) versions are ignored. | `npm outdated` |
+| Vulnerable | A package (direct or transitive) has a **critical** advisory. | `npm audit` |
+| Dependabot alerts | An open **critical** Dependabot alert exists. | GitHub API |
+
+There is no allowlist. To change the severity threshold, set `DEP_CHECK_MIN_SEVERITY`
+(`low`, `moderate`, `high` or `critical`) in the workflow step.
+
+The failure output lists each offending package with its current and latest
+version (outdated), or its severity, vulnerable range, advisory link and
+suggested fix (vulnerable). The same tables appear on the run's summary page.
+
+### Resolving a failing check
+
+1. Reproduce it locally: `npm ci && npm run check:deps`.
+2. **Outdated package:** `npm install <package>@latest`, then run `npm run build` and `npm test`
+   and fix any breaking changes from the new major version.
+3. **Vulnerable package:** try `npm audit fix`. If it needs a breaking change, upgrade the
+   package named in the "Fix" column. For a transitive dependency, upgrade the direct
+   dependency that pulls it in (`npm explain <package>` shows which one).
+4. **Dependabot alert:** fix the dependency as above. The alert closes once the updated
+   lockfile reaches `main`. If the alert is a false positive or not exploitable, dismiss it in
+   the repository's **Security → Dependabot** tab with a reason.
+5. Commit `package.json` and `package-lock.json`, then push.
+
+### Enabling the Dependabot alerts check (repo admin)
+
+1. In **Settings → Advanced Security** (or **Code security**), enable **Dependency graph** and
+   **Dependabot alerts**.
+2. `GITHUB_TOKEN` cannot read Dependabot alerts, so create a fine-grained personal access token
+   with the **Dependabot alerts: Read-only** repository permission and add it as the Actions
+   secret `DEPENDABOT_ALERTS_TOKEN`.
+
+Until the secret exists the alerts check is skipped with a warning; `npm outdated` and
+`npm audit` still run. If the secret is set but the alerts API call fails, the job fails.
+
 ## Deploying to prod
 
 Only PRs with the `deploy-prod` label go to prod. When such a PR is merged to
