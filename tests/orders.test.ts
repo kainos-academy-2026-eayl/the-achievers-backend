@@ -213,6 +213,50 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 		expect(single.body).toEqual(response.body);
 	});
 
+	it("ignores client-supplied prices and charges the database price", async () => {
+		const customer = await createUser();
+		const cartId = randomUUID();
+		cartIds.push(cartId);
+		await request(app)
+			.post("/api/cart/items")
+			.set("X-Cart-Id", cartId)
+			.send({ productId: productIds.cue, quantity: 1, price: 0.01 })
+			.expect(200);
+
+		const response = await checkout(customer.auth, cartId, {
+			shippingAddress,
+			items: [{ productId: productIds.cue, quantity: 1, price: 0.01 }],
+			price: 0.01,
+			subtotal: 0.01,
+			shipping: 0,
+			total: 0.01,
+		});
+
+		expect(response.status).toBe(201);
+		expect(response.body.items).toEqual([
+			{
+				productId: productIds.cue,
+				name: "Orders Test Cue",
+				price: 30,
+				quantity: 1,
+			},
+		]);
+		expect(response.body.subtotal).toBe(30);
+		expect(response.body.total).toBe(34.99);
+
+		const stored = await prisma.order.findUniqueOrThrow({
+			where: { id: response.body.id },
+			include: { items: true },
+		});
+		expect(stored.subtotalPence).toBe(3_000);
+		expect(stored.totalPence).toBe(3_499);
+		expect(stored.items.map((item) => item.unitPricePence)).toEqual([3_000]);
+		const buyer = await prisma.user.findUniqueOrThrow({
+			where: { id: customer.id },
+		});
+		expect(buyer.creditBalancePence).toBe(10_000_000 - 3_499);
+	});
+
 	it("does not let a customer see another customer's order", async () => {
 		const owner = await createUser();
 		const other = await createUser();
