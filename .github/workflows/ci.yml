@@ -198,7 +198,7 @@ jobs:
 
       - name: Upload plan
         if: steps.backend_init.outcome == 'success'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tfplan
           path: my-infrastructure/tfplan
@@ -230,7 +230,7 @@ jobs:
         run: docker save the-achievers-backend:${{ github.sha }} -o backend-image.tar
 
       - name: Upload image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-image
           path: backend-image.tar
@@ -274,7 +274,7 @@ jobs:
         run: docker save the-achievers-frontend:${{ steps.sha.outputs.sha }} -o frontend-image.tar
 
       - name: Upload image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-image
           path: frontend-image.tar
