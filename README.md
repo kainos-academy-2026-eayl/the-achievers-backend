@@ -271,6 +271,15 @@ docker stop achievers-backend      # stop the container
 docker rm achievers-backend        # remove it before running again
 ```
 
+## Dependency updates
+
+Dependabot opens weekly pull requests for npm, Docker, GitHub Actions, and Terraform updates,
+configured in [`.github/dependabot.yml`](.github/dependabot.yml). Minor and patch npm
+updates are grouped into one PR; major updates get their own PR. Review and merge these PRs
+to keep dependencies current. Dependabot alerts for vulnerable dependencies appear in the
+repository's **Security → Dependabot** tab once a repo admin enables them under
+**Settings → Advanced Security**.
+
 ## Deploying to prod
 
 Only PRs with the `deploy-prod` label go to prod. When such a PR is merged to
