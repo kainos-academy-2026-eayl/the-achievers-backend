@@ -1,5 +1,5 @@
 # Stage 1: install only the packages the app needs to run
-FROM node:22-alpine AS deps
+FROM node:25-alpine AS deps
 
 WORKDIR /app
 
@@ -20,7 +20,7 @@ RUN find node_modules/@prisma/client/runtime \
          -o -name '*.map' \) -delete
 
 # Stage 2: turn our TypeScript code into runnable JavaScript
-FROM node:22-alpine AS builder
+FROM node:25-alpine AS builder
 
 WORKDIR /app
 
