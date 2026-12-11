@@ -14,7 +14,6 @@
     "format": "biome format --write src tests",
     "format:check": "biome format src tests",
     "test": "vitest run",
-    "check:deps": "node scripts/check-dependencies.mjs",
     "migrate": "npx prisma migrate dev",
     "seed": "npx prisma db seed",
     "migrateExisting": "npx prisma migrate deploy"

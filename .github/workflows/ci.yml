@@ -23,34 +23,9 @@ env:
   RUN_TRIVY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'trivycheck') }}
 
 jobs:
-  # Fails on major-version-outdated packages and critical vulnerabilities.
-  # Every other job descends from `checks`, which needs this job, so nothing else runs if it fails.
-  dependency-check:
-    name: Dependency check
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Check for outdated and vulnerable dependencies
-        run: node scripts/check-dependencies.mjs
-        env:
-          DEPENDABOT_ALERTS_TOKEN: ${{ secrets.DEPENDABOT_ALERTS_TOKEN }}
-
   checks:
     name: Build, lint and test
     runs-on: ubuntu-latest
-    needs: dependency-check
 
     services:
       postgres:
