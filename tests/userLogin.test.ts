@@ -45,6 +45,40 @@ function createLoginApp(findByEmail = vi.fn().mockResolvedValue(user)) {
 }
 
 describe("POST /api/login", () => {
+	it("locks an email after 5 failed attempts, even with the correct password", async () => {
+		const app = request(createLoginApp());
+		for (let i = 0; i < 5; i++) {
+			const response = await app
+				.post("/api/login")
+				.send({ email: user.email, password: "wrong-password" });
+			expect(response.status).toBe(401);
+		}
+
+		const locked = await app
+			.post("/api/login")
+			.send({ email: user.email, password });
+		expect(locked.status).toBe(429);
+		expect(locked.headers["retry-after"]).toBeDefined();
+	});
+
+	it("does not count successful logins towards the lockout", async () => {
+		const app = request(createLoginApp());
+		for (let i = 0; i < 4; i++) {
+			await app
+				.post("/api/login")
+				.send({ email: user.email, password: "wrong" });
+		}
+		const success = await app
+			.post("/api/login")
+			.send({ email: user.email, password });
+		expect(success.status).toBe(200);
+
+		const fifth = await app
+			.post("/api/login")
+			.send({ email: user.email, password: "wrong" });
+		expect(fifth.status).toBe(401);
+	});
+
 	it("issues an admin role claim for admin users", async () => {
 		const findByEmail = vi
 			.fn()

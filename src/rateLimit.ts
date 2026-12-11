@@ -5,17 +5,20 @@ export interface RateLimitOptions {
 	windowMs: number;
 	now?: () => number;
 	keyFor?: (req: Request) => string | undefined;
+	skipSuccessfulRequests?: boolean;
 }
 
 const sweepThreshold = 10_000;
 
 // Fixed-window, in-memory limiter keyed by client IP
 // unless keyFor returns a key. State is per process.
+// With skipSuccessfulRequests, responses below 400 are not counted.
 export function createRateLimiter({
 	limit,
 	windowMs,
 	now = Date.now,
 	keyFor,
+	skipSuccessfulRequests = false,
 }: RateLimitOptions): RequestHandler {
 	const windows = new Map<string, { count: number; resetAt: number }>();
 
@@ -45,6 +48,14 @@ export function createRateLimiter({
 			);
 			res.status(429).json({ error: "Too many requests, try again later" });
 			return;
+		}
+
+		if (skipSuccessfulRequests) {
+			res.on("finish", () => {
+				if (res.statusCode < 400) {
+					window.count -= 1;
+				}
+			});
 		}
 
 		next();
