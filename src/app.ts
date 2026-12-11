@@ -79,6 +79,8 @@ export function createApp(
 	},
 ): Express {
 	const app = express();
+	// One proxy hop (Container Apps ingress). Use a number, not true, so clients can't spoof X-Forwarded-For.
+	app.set("trust proxy", 1);
 
 	app.use((req, res, next) => {
 		res.vary("Origin");

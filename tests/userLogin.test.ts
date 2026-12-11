@@ -61,6 +61,17 @@ describe("POST /api/login", () => {
 		expect(locked.headers["retry-after"]).toBeDefined();
 	});
 
+	it("limits failed logins per client IP from X-Forwarded-For behind one proxy", async () => {
+		const app = request(createLoginApp());
+		for (let i = 0; i < 31; i++) {
+			const response = await app
+				.post("/api/login")
+				.set("X-Forwarded-For", `203.0.113.${i + 1}`)
+				.send({ email: `unknown${i}@example.com`, password: "wrong" });
+			expect(response.status).toBe(401);
+		}
+	});
+
 	it("does not count successful logins towards the lockout", async () => {
 		const app = request(createLoginApp());
 		for (let i = 0; i < 4; i++) {
