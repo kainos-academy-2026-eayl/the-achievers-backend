@@ -33,29 +33,78 @@ sqlmap -u "http://juice-shop:3000/rest/products/search?q=test" \
 | Flag | Meaning |
 |---|---|
 | `-u "…/rest/products/search?q=test"` | The URL to test. sqlmap tries the `q` parameter |
-| `--batch` | Never stop to ask questions. Accept the default answer every time |
+| `--batch` | Never stop to ask questions. Accept the default answer every time, shown after each `>` prompt below |
 | `--level 3` | Run more tests than the default. Juice Shop's flaw isn't found at the default level |
 | `--risk 2` | Allow slightly riskier test payloads than the default |
 | `--dbms=sqlite` | Tell sqlmap the database is SQLite, so it doesn't waste time guessing |
 
+> **Start clean.** sqlmap caches what it finds per target. If you've already run this command (or
+> Task 2) against this URL, rerunning it shows `sqlmap resumed the following injection point(s)
+> from stored session` instead of the discovery process below, and the output won't match. To
+> force a fresh run every time, add `--flush-session` to the command above, or delete the cache
+> directly first: `rm -rf ~/.local/share/sqlmap/output/juice-shop`.
+
 **Expected result**
 
 ```
-GET parameter 'q' is 'AND boolean-based blind - WHERE or HAVING clause' injectable
-GET parameter 'q' is 'SQLite > 2.0 AND time-based blind (heavy query)' injectable
+[*] starting @ 10:04:50 /2026-12-10/
+
+[1/1] URL:
+GET http://juice-shop:3000/rest/products/search?q=test
+do you want to test this URL? [Y/n/q]
+> Y
+...
+[10:04:51] [WARNING] heuristic (basic) test shows that GET parameter 'q' might not be injectable
+[10:04:51] [INFO] testing for SQL injection on GET parameter 'q'
+[10:04:51] [INFO] testing 'AND boolean-based blind - WHERE or HAVING clause'
+[10:04:51] [INFO] GET parameter 'q' appears to be 'AND boolean-based blind - WHERE or HAVING clause' injectable
+...
+GET parameter 'q' is vulnerable. Do you want to keep testing the others (if any)? [y/N] N
+sqlmap identified the following injection point(s) with a total of 151 HTTP(s) requests:
+---
+Parameter: q (GET)
+    Type: boolean-based blind
+    Title: AND boolean-based blind - WHERE or HAVING clause
+    Payload: q=test%' AND 6871=6871 AND 'amAR%'='amAR
+---
+do you want to exploit this SQL injection? [Y/n] Y
+...
+[10:04:53] [INFO] the back-end DBMS is SQLite
 back-end DBMS: SQLite
+[10:04:53] [WARNING] HTTP error codes detected during run:
+500 (Internal Server Error) - 113 times
+
+[*] ending @ 10:04:53 /2026-12-10/
 ```
+
+sqlmap also prints an ASCII-art banner and a legal disclaimer before the first line shown here, both
+left out. The `...` lines mark where sqlmap's connection and stability checks, its list of other
+injection techniques it also tries, and its SQLite fingerprinting steps were cut; none of them change
+the result. The timestamps, the random numbers in the payload (for example `6871=6871`) and the HTTP
+request count change between runs. The rest is stable.
 
 **Explanation**
 
 | Line | What it means |
 |---|---|
-| `boolean-based blind ... injectable` | sqlmap sends "true" and "false" conditions and sees the page change. The app never shows the data directly, but the changing response answers yes/no questions about it |
-| `time-based blind ... injectable` | sqlmap asks the database to pause (a "heavy query") when a condition is true. A slow response means yes. It's the slowest technique, and it works even when the page looks identical every time |
-| `back-end DBMS: SQLite` | sqlmap confirmed the database type. That decides the SQL it uses next |
+| `do you want to test this URL? [Y/n/q]` then `> Y` | `--batch` in action: sqlmap picks the default answer, `Y`, instead of waiting for you |
+| `heuristic (basic) test shows that GET parameter 'q' might not be injectable` | A quick check finds nothing. sqlmap tests deeper anyway, which is why `--level 3 --risk 2` matter: the flaw only shows up with the deeper tests |
+| `testing 'AND boolean-based blind...'` then `GET parameter 'q' appears to be ... injectable` | sqlmap sends "true" and "false" conditions and sees the page change. This is the confirmed flaw. "Blind" means the app never shows the data directly; sqlmap reads it from the changing response instead |
+| `GET parameter 'q' is vulnerable. Do you want to keep testing the others (if any)? [y/N] N` | `--batch`'s default answer here is `N`: once one technique is confirmed, sqlmap stops looking for more on this parameter. See the note below for why the time-based technique the walkthrough mentions doesn't appear here |
+| `Parameter: q (GET) / Type: boolean-based blind / ...` | The structured summary of the confirmed injection point |
+| `do you want to exploit this SQL injection? [Y/n] Y` | `--batch` picks the default, `Y`, so sqlmap moves on to identify the database |
+| `the back-end DBMS is SQLite` / `back-end DBMS: SQLite` | The confirmed database type |
+| `HTTP error codes detected during run: 500 ... 113 times` | sqlmap's test payloads made the server error 113 times. That's expected: broken SQL syntax crashes the query, which is part of how sqlmap probes |
 
-"Blind" means the app doesn't print the stolen data on the page. sqlmap pieces it together from
-yes/no and fast/slow answers.
+> **Why only one technique is listed.** The walkthrough documents sqlmap finding *two* separate
+> techniques for `q`: boolean-based blind and time-based blind. This sqlmap version tests the
+> time-based technique too, as shown above, but once boolean-based blind is confirmed, `--batch`'s
+> default answer to "Do you want to keep testing the others?" is `N`, so it stops there and never
+> adds a second entry to the result. Answering that prompt `y` instead doesn't fix it either: it
+> makes sqlmap test other **parameters** (`User-Agent`, `Referer`) next, not test `q` for more
+> techniques, and forcing both techniques directly with `--technique=BT` doesn't change the result
+> either. Both techniques are real, but with this sqlmap version only the first confirmed one
+> appears in the summary.
 
 ## Task 2: dump the schema
 
