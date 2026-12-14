@@ -280,6 +280,26 @@ to keep dependencies current. Dependabot alerts for vulnerable dependencies appe
 repository's **Security → Dependabot** tab once a repo admin enables them under
 **Settings → Advanced Security**.
 
+## Security scanning (OWASP ZAP)
+
+Every PR and push to `main` runs a **ZAP baseline scan** (the `ZAP baseline scan (report only)` job in CI).
+It starts the backend image built in that run against a throwaway Postgres database and passively scans it for
+issues such as missing security headers, cookie flags and information disclosure.
+
+The scan is **report-only**: findings never fail the build or block a deploy.
+
+**Where to find the results**
+- **Quick view:** open the workflow run in the Actions tab and select the ZAP job; the findings table is in the job summary.
+- **Full report:** download the `zap-report` artifact from the run and open `report_html.html` in a browser.
+
+**How to read the report**
+- Each alert has a **risk level** (High, Medium, Low, Informational) and a **confidence**.
+- Start with High and Medium alerts. Each one lists the affected URLs, a description and a suggested fix.
+- Raise a ticket for anything that needs fixing rather than ignoring it.
+
+Note: the API has no OpenAPI spec, so ZAP can only see endpoints it can reach from the root URL. Coverage is mostly
+response headers and the endpoints it finds directly.
+
 ## Deploying to prod
 
 Only PRs with the `deploy-prod` label go to prod. When such a PR is merged to
