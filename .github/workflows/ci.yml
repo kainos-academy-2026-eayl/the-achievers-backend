@@ -137,6 +137,20 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "0"
 
+      # Report-only, like the Trivy scan above: prints findings without failing the build.
+      # CKV_DOCKER_2 (HEALTHCHECK) is skipped because Azure handles health probes.
+      - name: Checkov IaC scan
+        working-directory: ${{ github.workspace }}
+        run: |
+          pip install checkov==3.4.14
+          checkov -d . \
+            --framework terraform,github_actions,dockerfile \
+            --skip-check CKV_DOCKER_2 \
+            --skip-path node_modules \
+            --skip-path dist \
+            --soft-fail \
+            --compact --quiet
+
       - name: Init (validation only)
         run: terraform init -input=false -backend=false
 
