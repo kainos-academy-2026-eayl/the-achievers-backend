@@ -39,8 +39,9 @@ export function createRateLimiter({
 			windows.set(key, window);
 		}
 
-		window.count += 1;
-		if (window.count > limit) {
+		// Rejected requests are not counted, so with skipSuccessfulRequests a
+		// burst of concurrent successes cannot leave the window stuck at the limit.
+		if (window.count >= limit) {
 			res.set("Cache-Control", "no-store");
 			res.set(
 				"Retry-After",
@@ -50,6 +51,7 @@ export function createRateLimiter({
 			return;
 		}
 
+		window.count += 1;
 		if (skipSuccessfulRequests) {
 			res.on("finish", () => {
 				if (res.statusCode < 400) {
