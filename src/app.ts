@@ -79,8 +79,11 @@ export function createApp(
 	},
 ): Express {
 	const app = express();
-	// One proxy hop (Container Apps ingress). Use a number, not true, so clients can't spoof X-Forwarded-For.
-	app.set("trust proxy", 1);
+	// Requests arrive browser -> frontend ingress -> frontend server -> this app's
+	// internal ingress. The frontend forwards the browser IP in X-Forwarded-For,
+	// so trust exactly those two hops for req.ip (used by the per-IP limiters).
+	// A number, not true, keeps any extra client-supplied entries untrusted.
+	app.set("trust proxy", 2);
 
 	app.use((req, res, next) => {
 		res.vary("Origin");

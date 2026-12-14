@@ -61,15 +61,26 @@ describe("POST /api/login", () => {
 		expect(locked.headers["retry-after"]).toBeDefined();
 	});
 
-	it("limits failed logins per client IP from X-Forwarded-For behind one proxy", async () => {
+	it("gives each forwarded client IP its own failed-login budget", async () => {
 		const app = request(createLoginApp());
-		for (let i = 0; i < 31; i++) {
-			const response = await app
+		// As received from the internal ingress: browser IP (added by the
+		// frontend server), then the frontend server's IP (added by the ingress).
+		const fromClient = (ip: string) => `${ip}, 10.0.0.5`;
+		const fail = (forwardedFor: string, i: number) =>
+			app
 				.post("/api/login")
-				.set("X-Forwarded-For", `203.0.113.${i + 1}`)
+				.set("X-Forwarded-For", forwardedFor)
 				.send({ email: `unknown${i}@example.com`, password: "wrong" });
-			expect(response.status).toBe(401);
+
+		for (let i = 0; i < 30; i++) {
+			expect((await fail(fromClient("203.0.113.1"), i)).status).toBe(401);
 		}
+
+		expect((await fail(fromClient("203.0.113.1"), 30)).status).toBe(429);
+		expect(
+			(await fail(`198.51.100.9, ${fromClient("203.0.113.1")}`, 31)).status,
+		).toBe(429);
+		expect((await fail(fromClient("203.0.113.2"), 32)).status).toBe(401);
 	});
 
 	it("does not count successful logins towards the lockout", async () => {
