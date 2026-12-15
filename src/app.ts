@@ -6,17 +6,18 @@ import express, {
 } from "express";
 import { createRequireAdmin } from "./auth/requireAdmin";
 import { createRequireAuth } from "./auth/requireAuth";
+import type { SessionRepository } from "./auth/sessionRepository";
 import { type CartApiService, createCartRouter } from "./cart/cartController";
-import {
-	createProductCreationRouter,
-	createProductUpdateRouter,
-	createProductsRouter,
-} from "./products/productController";
 import {
 	createAdminOrdersRouter,
 	createOrdersRouter,
 	type OrderApiService,
 } from "./orders/orderController";
+import {
+	createProductCreationRouter,
+	createProductsRouter,
+	createProductUpdateRouter,
+} from "./products/productController";
 import type { ProductService } from "./products/productService";
 import { createProfileRouter } from "./profile/profileController";
 import type { ProfileService } from "./profile/profileService";
@@ -31,6 +32,7 @@ import { createSafeWordHintRouter } from "./safeWordHint/safeWordHintController"
 import type { SafeWordHintService } from "./safeWordHint/safeWordHintService";
 import { createLoginRouter } from "./userLogin/loginController";
 import type { LoginService } from "./userLogin/loginService";
+import { createLogoutRouter } from "./userLogin/logoutController";
 import { createUsersRouter } from "./userRegistration/userController";
 import type { UserService } from "./userRegistration/userService";
 
@@ -51,24 +53,32 @@ export function createApp(
 	loginService: Pick<LoginService, "login">,
 	cartService: CartApiService,
 	jwtSecret: string,
+	sessions: SessionRepository,
 	frontendOrigin = "http://localhost:8000",
 	profile?: {
-		service: Pick<ProfileService, "getProfile" | "updateProfile">;
+		service: Pick<
+			ProfileService,
+			"getProfile" | "updateProfile" | "changePassword"
+		>;
 		jwtSecret: string;
+		sessions: SessionRepository;
 	},
 	adminProducts?: {
 		service: Pick<ProductService, "create" | "update" | "getById">;
 		jwtSecret: string;
+		sessions: SessionRepository;
 	},
 	orders?: {
 		service: OrderApiService;
 		jwtSecret: string;
+		sessions: SessionRepository;
 	},
 	safeWordHintService?: Pick<SafeWordHintService, "getSafeWordHint">,
 	resetPassService?: Pick<ResetPassService, "verifySafeWord" | "resetPassword">,
 	reviews?: {
 		service: ReviewApiService;
 		jwtSecret: string;
+		sessions: SessionRepository;
 	},
 ): Express {
 	const app = express();
@@ -103,45 +113,55 @@ export function createApp(
 	app.use("/api/register", usersRouter);
 	app.use(
 		"/api/products",
-		createProductsRouter(productService, createRequireAdmin(jwtSecret)),
+		createProductsRouter(
+			productService,
+			createRequireAdmin(jwtSecret, sessions),
+		),
 	);
 	if (adminProducts) {
 		app.use(
 			"/api/products",
 			createProductCreationRouter(
 				adminProducts.service,
-				createRequireAdmin(adminProducts.jwtSecret),
+				createRequireAdmin(adminProducts.jwtSecret, adminProducts.sessions),
 			),
 		);
 		app.use(
 			"/api/products",
 			createProductUpdateRouter(
 				adminProducts.service,
-				createRequireAdmin(adminProducts.jwtSecret),
+				createRequireAdmin(adminProducts.jwtSecret, adminProducts.sessions),
 			),
 		);
 	}
 	app.use("/api/login", createLoginRouter(loginService));
+	app.use(
+		"/api/logout",
+		createLogoutRouter(sessions, createRequireAuth(jwtSecret, sessions)),
+	);
 	app.use("/api/cart", createCartRouter(cartService));
 	if (profile) {
 		app.use(
 			"/api/me",
 			createProfileRouter(
 				profile.service,
-				createRequireAuth(profile.jwtSecret),
+				createRequireAuth(profile.jwtSecret, profile.sessions),
 			),
 		);
 	}
 	if (orders) {
 		app.use(
 			"/api/orders",
-			createOrdersRouter(orders.service, createRequireAuth(orders.jwtSecret)),
+			createOrdersRouter(
+				orders.service,
+				createRequireAuth(orders.jwtSecret, orders.sessions),
+			),
 		);
 		app.use(
 			"/api/admin/orders",
 			createAdminOrdersRouter(
 				orders.service,
-				createRequireAdmin(orders.jwtSecret),
+				createRequireAdmin(orders.jwtSecret, orders.sessions),
 			),
 		);
 	}
@@ -158,7 +178,7 @@ export function createApp(
 			"/api/reviews",
 			createReviewsRouter(
 				reviews.service,
-				createRequireAuth(reviews.jwtSecret),
+				createRequireAuth(reviews.jwtSecret, reviews.sessions),
 			),
 		);
 	}

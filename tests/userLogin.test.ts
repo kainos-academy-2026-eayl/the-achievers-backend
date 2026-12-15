@@ -9,7 +9,7 @@ import { PrismaClient, type User } from "../src/generated/prisma/client";
 import { PrismaLoginRepository } from "../src/userLogin/loginRepository";
 import { LoginService } from "../src/userLogin/loginService";
 import { UserService } from "../src/userRegistration/userService";
-import { emptyProfileFields, noCart } from "./helpers";
+import { emptyProfileFields, noCart, testSessions } from "./helpers";
 
 const jwtSecret = "test-only-secret-not-for-production-123456789";
 const password = "LongEnoughPassword123!";
@@ -38,9 +38,10 @@ function createLoginApp(findByEmail = vi.fn().mockResolvedValue(user)) {
 	return createApp(
 		noRegistration,
 		noProducts,
-		new LoginService({ findByEmail }, jwtSecret),
+		new LoginService({ findByEmail }, jwtSecret, testSessions),
 		noCart,
 		jwtSecret,
+		testSessions,
 	);
 }
 
@@ -57,6 +58,10 @@ describe("POST /api/login", () => {
 			new TextEncoder().encode(jwtSecret),
 		);
 		expect(payload.role).toBe("admin");
+		expect(payload.jti).toEqual(expect.any(String));
+		expect(await testSessions.findById(String(payload.jti))).toMatchObject({
+			userId: user.id,
+		});
 	});
 
 	it("normalizes email and returns a verifiable, expiring JWT and safe user details", async () => {
@@ -72,6 +77,7 @@ describe("POST /api/login", () => {
 			accessToken: expect.any(String),
 			tokenType: "Bearer",
 			expiresIn: 3600,
+			mustChangePassword: false,
 			user: {
 				email: user.email,
 				name: user.name,
@@ -92,6 +98,7 @@ describe("POST /api/login", () => {
 		expect(payload).toEqual({
 			sub: String(user.id),
 			role: "user",
+			jti: expect.any(String),
 			iss: "the-achievers-backend",
 			aud: "the-achievers-api",
 			iat: expect.any(Number),
@@ -156,6 +163,7 @@ describe("POST /api/login", () => {
 			{ login },
 			noCart,
 			jwtSecret,
+			testSessions,
 		);
 		const response = await request(app)
 			.post("/api/login")
@@ -217,6 +225,7 @@ describe("POST /api/login", () => {
 		const login = new LoginService(
 			{ findByEmail: async () => registeredUser },
 			jwtSecret,
+			testSessions,
 		);
 
 		await expect(login.login({ email: user.email, password })).resolves.toEqual(
@@ -224,6 +233,7 @@ describe("POST /api/login", () => {
 				accessToken: expect.any(String),
 				tokenType: "Bearer",
 				expiresIn: 3600,
+				mustChangePassword: false,
 				user: {
 					email: user.email,
 					name: user.name,
@@ -234,17 +244,62 @@ describe("POST /api/login", () => {
 	});
 });
 
+describe("POST /api/logout", () => {
+	it("revokes the token so it gets 401 afterwards", async () => {
+		const app = createApp(
+			noRegistration,
+			noProducts,
+			new LoginService(
+				{ findByEmail: vi.fn().mockResolvedValue(user) },
+				jwtSecret,
+				testSessions,
+			),
+			noCart,
+			jwtSecret,
+			testSessions,
+			undefined,
+			{
+				service: {
+					getProfile: vi.fn().mockResolvedValue({ ...user, addresses: [] }),
+					updateProfile: vi.fn(),
+					changePassword: vi.fn(),
+				},
+				jwtSecret,
+				sessions: testSessions,
+			},
+		);
+		const login = await request(app)
+			.post("/api/login")
+			.send({ email: user.email, password })
+			.expect(200);
+		const auth = `Bearer ${login.body.accessToken}`;
+		await request(app).get("/api/me").set("Authorization", auth).expect(200);
+
+		const logout = await request(app)
+			.post("/api/logout")
+			.set("Authorization", auth);
+		expect(logout.status).toBe(204);
+
+		await request(app).get("/api/me").set("Authorization", auth).expect(401);
+		await request(app)
+			.post("/api/logout")
+			.set("Authorization", auth)
+			.expect(401);
+	});
+});
+
 describe("LoginService", () => {
 	it.each(["", "too-short"])("rejects an insecure JWT secret", (secret) => {
-		expect(() => new LoginService({ findByEmail: vi.fn() }, secret)).toThrow(
-			"JWT_SECRET must contain at least 32 bytes",
-		);
+		expect(
+			() => new LoginService({ findByEmail: vi.fn() }, secret, testSessions),
+		).toThrow("JWT_SECRET must contain at least 32 bytes");
 	});
 
 	it("rejects an unknown email", async () => {
 		const service = new LoginService(
 			{ findByEmail: async () => null },
 			jwtSecret,
+			testSessions,
 		);
 		await expect(
 			service.login({ email: user.email, password }),

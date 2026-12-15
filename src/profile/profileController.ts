@@ -1,4 +1,5 @@
 import { type RequestHandler, Router } from "express";
+import { parseChangePasswordDto } from "../dtos/changePasswordDto";
 import { parseUpdateProfileDto } from "../dtos/updateProfileDto";
 import { CurrentPasswordError } from "../errors/currentPasswordError";
 import { EmailAlreadyRegisteredError } from "../errors/emailAlreadyRegisteredError";
@@ -7,7 +8,10 @@ import { toProfileResponseDto } from "../mappers/userMapper";
 import type { ProfileService } from "./profileService";
 
 export function createProfileRouter(
-	profileService: Pick<ProfileService, "getProfile" | "updateProfile">,
+	profileService: Pick<
+		ProfileService,
+		"getProfile" | "updateProfile" | "changePassword"
+	>,
 	requireAuth: RequestHandler,
 ): Router {
 	const router = Router();
@@ -59,6 +63,35 @@ export function createProfileRouter(
 				res.status(409).json({
 					error: error.message,
 					fieldErrors: { email: error.message },
+				});
+				return;
+			}
+			if (error instanceof ProfileNotFoundError) {
+				res.status(404).json({ error: error.message });
+				return;
+			}
+			next(error);
+		}
+	});
+
+	router.patch("/password", async (req, res, next) => {
+		const parsedBody = parseChangePasswordDto(req.body);
+		if (!parsedBody.success) {
+			res.status(400).json({
+				error: parsedBody.message,
+				fieldErrors: parsedBody.fieldErrors,
+			});
+			return;
+		}
+
+		try {
+			await profileService.changePassword(res.locals.userId, parsedBody.data);
+			res.sendStatus(204);
+		} catch (error) {
+			if (error instanceof CurrentPasswordError) {
+				res.status(400).json({
+					error: "Validation failed",
+					fieldErrors: { currentPassword: error.message },
 				});
 				return;
 			}

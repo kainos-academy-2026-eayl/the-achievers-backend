@@ -7,7 +7,12 @@ import { PrismaClient, type User } from "../src/generated/prisma/client";
 import { createRateLimiter } from "../src/rateLimit";
 import { PrismaSafeWordHintRepository } from "../src/safeWordHint/safeWordHintRepository";
 import { SafeWordHintService } from "../src/safeWordHint/safeWordHintService";
-import { emptyProfileFields, noCart, testJwtSecret } from "./helpers";
+import {
+	emptyProfileFields,
+	noCart,
+	testJwtSecret,
+	testSessions,
+} from "./helpers";
 
 const user: User = {
 	id: 1,
@@ -30,6 +35,7 @@ function createHintApp(
 		{ login: vi.fn() },
 		noCart,
 		testJwtSecret,
+		testSessions,
 		undefined,
 		undefined,
 		undefined,
@@ -145,6 +151,7 @@ describe("GET /api/safe-word-hint", () => {
 			{ login: vi.fn() },
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 		const response = await request(app)
 			.get("/api/safe-word-hint")

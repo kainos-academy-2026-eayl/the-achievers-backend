@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import * as argon2 from "argon2";
 import { SignJWT } from "jose";
-import { TOKEN_AUDIENCE, TOKEN_ISSUER } from "../auth/requireAuth";
+import type { SessionRepository } from "../auth/sessionRepository";
+import { TOKEN_AUDIENCE, TOKEN_ISSUER } from "../auth/verifySessionToken";
 import { InvalidCredentialsError } from "../errors/invalidCredentialsError";
 import { toUserResponseDto } from "../mappers/userMapper";
 import type { LoginUserDto } from "../model/loginUserDto";
@@ -17,6 +19,7 @@ export class LoginService {
 	constructor(
 		private readonly loginRepository: LoginRepository,
 		jwtSecret: string,
+		private readonly sessions: Pick<SessionRepository, "create">,
 	) {
 		this.signingKey = new TextEncoder().encode(jwtSecret);
 		if (this.signingKey.byteLength < 32) {
@@ -37,9 +40,13 @@ export class LoginService {
 		const isAdmin = Boolean(user.admin);
 		const role = isAdmin ? "admin" : "user";
 
+		const sessionId = randomUUID();
+		await this.sessions.create(sessionId, user.id);
+
 		const accessToken = await new SignJWT({ role })
 			.setProtectedHeader({ alg: "HS256", typ: "JWT" })
 			.setSubject(String(user.id))
+			.setJti(sessionId)
 			.setIssuer(TOKEN_ISSUER)
 			.setAudience(TOKEN_AUDIENCE)
 			.setIssuedAt()
@@ -50,6 +57,7 @@ export class LoginService {
 			accessToken,
 			tokenType: "Bearer",
 			expiresIn: tokenLifetimeSeconds,
+			mustChangePassword: user.mustChangePassword,
 			user: toUserResponseDto(user),
 		};
 	}

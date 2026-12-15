@@ -171,10 +171,26 @@ export async function seedDatabase(
 			type: argon2.argon2id,
 		});
 		const email = adminSeed.email.trim().toLowerCase();
+		// An admin created before KAN-58 may still use the seeded password; make
+		// them change it too.
+		const existing = await prisma.user.findUnique({ where: { email } });
+		const stillUsesSeededPassword =
+			existing !== null &&
+			(await argon2.verify(existing.passwordHash, adminPassword));
 		const user = await prisma.user.upsert({
 			where: { email },
-			update: { name: adminSeed.name, passwordHash },
-			create: { email, name: adminSeed.name, passwordHash },
+			// Never overwrite an existing admin's password: the seeded one must be
+			// changed on first login, and re-seeding on boot would restore it.
+			update: {
+				name: adminSeed.name,
+				...(stillUsesSeededPassword ? { mustChangePassword: true } : {}),
+			},
+			create: {
+				email,
+				name: adminSeed.name,
+				passwordHash,
+				mustChangePassword: true,
+			},
 		});
 		await prisma.admin.upsert({
 			where: { userId: user.id },
