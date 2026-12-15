@@ -7,6 +7,7 @@ import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import type { BackupApiService } from "../src/backup/backupController";
+import { parseBackupData } from "../src/backup/backupData";
 import { PrismaBackupRepository } from "../src/backup/backupRepository";
 import { BackupService } from "../src/backup/backupService";
 import { PrismaClient } from "../src/generated/prisma/client";
@@ -16,11 +17,14 @@ import { noCart, testJwtSecret, testSessions } from "./helpers";
 
 const passphrase = "correct horse battery staple";
 
-function token(role: "admin" | "user") {
+function token(
+	role: "admin" | "user",
+	sessionUser = { admin: role === "admin", mustChangePassword: false },
+) {
 	return new SignJWT({ role })
 		.setProtectedHeader({ alg: "HS256", typ: "JWT" })
 		.setSubject("1")
-		.setJti(testSessions.add(1, { admin: role === "admin" }))
+		.setJti(testSessions.add(1, sessionUser))
 		.setIssuer("the-achievers-backend")
 		.setAudience("the-achievers-api")
 		.setIssuedAt()
@@ -48,6 +52,31 @@ function appWith(service: BackupApiService) {
 }
 
 describe("backup API access", () => {
+	it.each([
+		[{ admin: false, mustChangePassword: false }, 403],
+		[{ admin: true, mustChangePassword: true }, 403],
+	])(
+		"checks the session's admin and password-change status",
+		async (sessionUser, status) => {
+			const service = { createBackup: vi.fn(), restoreBackup: vi.fn() };
+			const app = appWith(service);
+			const auth = "Bearer " + (await token("admin", sessionUser));
+
+			await request(app)
+				.post("/api/admin/backup")
+				.set("Authorization", auth)
+				.send({ passphrase })
+				.expect(status);
+			await request(app)
+				.post("/api/admin/backup/restore")
+				.set("Authorization", auth)
+				.send({ passphrase, backup: {} })
+				.expect(status);
+			expect(service.createBackup).not.toHaveBeenCalled();
+			expect(service.restoreBackup).not.toHaveBeenCalled();
+		},
+	);
+
 	it("returns 403 to non-admins for download and restore without touching data", async () => {
 		const service = { createBackup: vi.fn(), restoreBackup: vi.fn() };
 		const app = appWith(service);
@@ -98,6 +127,39 @@ describe("backup API access", () => {
 				"The database is too large to back up within the restore size limit",
 		});
 		expect(response.headers["content-disposition"]).toBeUndefined();
+	});
+});
+
+describe("backup data", () => {
+	it("preserves and validates the password-change requirement", () => {
+		const user = {
+			id: 1,
+			email: "user@example.com",
+			name: "User",
+			passwordHash: "hash",
+			phone: null,
+			safeWordHint: null,
+			safeWordHash: null,
+			creditBalancePence: 0,
+			mustChangePassword: true,
+			createdAt: new Date().toISOString(),
+		};
+		const data = {
+			users: [user],
+			admins: [],
+			userAddresses: [],
+			products: [],
+			orders: [],
+			orderItems: [],
+			reviews: [],
+		};
+		expect(parseBackupData(data)?.users[0]?.mustChangePassword).toBe(true);
+		expect(
+			parseBackupData({
+				...data,
+				users: [{ ...user, mustChangePassword: "false" }],
+			}),
+		).toBeNull();
 	});
 });
 
