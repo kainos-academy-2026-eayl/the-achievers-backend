@@ -1,6 +1,6 @@
 import * as argon2 from "argon2";
 import adminSeed from "../prisma/admin.seed.json" with { type: "json" };
-import type { Prisma, PrismaClient } from "./generated/prisma/client";
+import type { Prisma, PrismaClient, Product } from "./generated/prisma/client";
 
 const products = [
 	{
@@ -158,7 +158,7 @@ const products = [
 ] satisfies Prisma.ProductCreateInput[];
 
 export const seededAdminEmail = adminSeed.email.trim().toLowerCase();
-export const seededProductIds: readonly string[] = products.map(({ id }) => id);
+export const seededProducts: readonly Product[] = products;
 
 export async function seedDatabase(
 	prisma: Pick<PrismaClient, "user" | "admin" | "product">,

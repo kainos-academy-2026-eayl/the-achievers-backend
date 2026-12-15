@@ -7,7 +7,7 @@ import express, {
 } from "express";
 import { getClientIp, writeAuditLog } from "../auditLog";
 import { BackupError } from "../errors/backupError";
-import type { BackupService } from "./backupService";
+import { type BackupService, MAX_RESTORE_BYTES } from "./backupService";
 
 export type BackupApiService = Pick<
 	BackupService,
@@ -71,20 +71,24 @@ export function createBackupRouter(
 		res.status(200).attachment(filename).json(file);
 	});
 
-	router.post("/restore", express.json({ limit: "25mb" }), async (req, res) => {
-		const passphrase = readPassphrase(req.body, 1);
-		const summary = await backupService.restoreBackup(
-			req.body.backup,
-			passphrase,
-		);
-		writeAuditLog({
-			userId: res.locals.userId,
-			action: "backup.restore",
-			target: "database",
-			ip: getClientIp(req),
-		});
-		res.status(200).json({ restored: summary });
-	});
+	router.post(
+		"/restore",
+		express.json({ limit: MAX_RESTORE_BYTES }),
+		async (req, res) => {
+			const passphrase = readPassphrase(req.body, 1);
+			const summary = await backupService.restoreBackup(
+				req.body.backup,
+				passphrase,
+			);
+			writeAuditLog({
+				userId: res.locals.userId,
+				action: "backup.restore",
+				target: "database",
+				ip: getClientIp(req),
+			});
+			res.status(200).json({ restored: summary });
+		},
+	);
 
 	router.use(handleBackupErrors);
 	return router;

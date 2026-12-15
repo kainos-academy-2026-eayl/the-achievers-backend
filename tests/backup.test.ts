@@ -10,7 +10,7 @@ import type { BackupApiService } from "../src/backup/backupController";
 import { PrismaBackupRepository } from "../src/backup/backupRepository";
 import { BackupService } from "../src/backup/backupService";
 import { PrismaClient } from "../src/generated/prisma/client";
-import { seedDatabase, seededAdminEmail, seededProductIds } from "../src/seed";
+import { seedDatabase, seededAdminEmail, seededProducts } from "../src/seed";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { noCart, testJwtSecret } from "./helpers";
 
@@ -64,6 +64,38 @@ describe("backup API access", () => {
 
 		expect(service.createBackup).not.toHaveBeenCalled();
 		expect(service.restoreBackup).not.toHaveBeenCalled();
+	});
+
+	it("refuses to download a backup that would be too large to restore", async () => {
+		const emptyData = {
+			users: [],
+			admins: [],
+			userAddresses: [],
+			products: [],
+			orders: [],
+			orderItems: [],
+			reviews: [],
+		};
+		const restoreIntoFreshDatabase = vi.fn();
+		const app = appWith(
+			new BackupService(
+				{ exportData: async () => emptyData, restoreIntoFreshDatabase },
+				{ adminEmail: seededAdminEmail, products: seededProducts },
+				1_100,
+			),
+		);
+
+		const response = await request(app)
+			.post("/api/admin/backup")
+			.set("Authorization", `Bearer ${await token("admin")}`)
+			.send({ passphrase })
+			.expect(422);
+
+		expect(response.body).toEqual({
+			error:
+				"The database is too large to back up within the restore size limit",
+		});
+		expect(response.headers["content-disposition"]).toBeUndefined();
 	});
 });
 
@@ -201,7 +233,7 @@ describeWithDatabase("backup and restore with PostgreSQL", () => {
 		app = appWith(
 			new BackupService(new PrismaBackupRepository(prisma), {
 				adminEmail: seededAdminEmail,
-				productIds: seededProductIds,
+				products: seededProducts,
 			}),
 		);
 		auditLog = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -272,6 +304,41 @@ describeWithDatabase("backup and restore with PostgreSQL", () => {
 		expect(response.body).toEqual({
 			error: "Restore is only allowed on a freshly seeded database",
 		});
+		expect(await new PrismaBackupRepository(prisma).exportData()).toEqual(
+			before,
+		);
+	});
+
+	it.each([
+		[
+			"a seeded product's price is edited",
+			() =>
+				prisma.product.update({
+					where: { id: "calluminator" },
+					data: { pricePence: 1 },
+				}),
+		],
+		[
+			"a seeded product's stock changes",
+			() =>
+				prisma.product.update({
+					where: { id: "calluminator" },
+					data: { stock: { decrement: 1 } },
+				}),
+		],
+		[
+			"a seeded product is deleted",
+			() => prisma.product.delete({ where: { id: "triangle-rack" } }),
+		],
+	])("refuses to restore when %s", async (_case, changeCatalogue) => {
+		await wipeAndReseed();
+		const { body: backup } = await download();
+		await changeCatalogue();
+		const before = await new PrismaBackupRepository(prisma).exportData();
+
+		const response = await restore(backup);
+
+		expect(response.status).toBe(409);
 		expect(await new PrismaBackupRepository(prisma).exportData()).toEqual(
 			before,
 		);

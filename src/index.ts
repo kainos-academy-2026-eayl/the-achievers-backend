@@ -17,7 +17,7 @@ import { PrismaResetPassRepository } from "./resetPass/resetPassRepository";
 import { ResetPassService } from "./resetPass/resetPassService";
 import { PrismaReviewRepository } from "./reviews/reviewRepository";
 import { ReviewService } from "./reviews/reviewService";
-import { seedDatabase, seededAdminEmail, seededProductIds } from "./seed";
+import { seedDatabase, seededAdminEmail, seededProducts } from "./seed";
 import { PrismaSafeWordHintRepository } from "./safeWordHint/safeWordHintRepository";
 import { SafeWordHintService } from "./safeWordHint/safeWordHintService";
 import { PrismaLoginRepository } from "./userLogin/loginRepository";
@@ -81,7 +81,7 @@ const app = createApp(
 	{
 		service: new BackupService(new PrismaBackupRepository(prisma), {
 			adminEmail: seededAdminEmail,
-			productIds: seededProductIds,
+			products: seededProducts,
 		}),
 		jwtSecret: process.env.JWT_SECRET,
 	},

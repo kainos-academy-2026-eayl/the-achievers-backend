@@ -178,11 +178,14 @@ token (non-admins get `403`) and are written to the audit log.
   items) and reviews as an `achievers-backup-<timestamp>.json` attachment.
 - `POST /api/admin/backup/restore` with `{"passphrase":"...","backup":<file contents>}`
   restores it, up to 25 MB. A wrong passphrase or modified file returns `400`.
+  Downloads that would exceed this limit are refused with `422`, so every
+  backup that downloads can be restored.
 
 The file is encrypted with AES-256-GCM using a key derived from the passphrase
 with argon2id, because it contains password hashes. **A lost passphrase cannot
 be recovered.** Restore only runs on a freshly seeded database (just the seeded
-admin and products, no other users, addresses, orders or reviews) and returns
+admin, the seeded products exactly as seeded with no catalogue edits, and no
+other users, addresses, orders or reviews) and returns
 `409` otherwise, so it cannot overwrite live data. Anything added since the last
 backup is lost on a wipe, so back up regularly. Store backups somewhere safe and
 never commit them; `achievers-backup-*.json` is git-ignored.

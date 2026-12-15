@@ -11,10 +11,15 @@ export interface RestoreSummary {
 	reviews: number;
 }
 
+export const MAX_RESTORE_BYTES = 25 * 1024 * 1024;
+// Room for the `{"passphrase":...,"backup":...}` restore request around the file.
+const RESTORE_REQUEST_OVERHEAD_BYTES = 1024;
+
 export class BackupService {
 	constructor(
 		private readonly backupRepository: BackupRepository,
 		private readonly seeded: SeededData,
+		private readonly maxRestoreBytes = MAX_RESTORE_BYTES,
 	) {}
 
 	async createBackup(
@@ -24,10 +29,18 @@ export class BackupService {
 		const data = await this.backupRepository.exportData();
 		const plaintext = JSON.stringify({ createdAt: now.toISOString(), data });
 		const timestamp = now.toISOString().replace(/[:.]/g, "-");
-		return {
-			filename: `achievers-backup-${timestamp}.json`,
-			file: await encryptBackup(plaintext, passphrase),
-		};
+		const file = await encryptBackup(plaintext, passphrase);
+		// A backup that restore would reject is worse than none, because it fails
+		// only after the database has been wiped.
+		const restoreBytes =
+			Buffer.byteLength(JSON.stringify(file)) + RESTORE_REQUEST_OVERHEAD_BYTES;
+		if (restoreBytes > this.maxRestoreBytes) {
+			throw new BackupError(
+				"The database is too large to back up within the restore size limit",
+				422,
+			);
+		}
+		return { filename: `achievers-backup-${timestamp}.json`, file };
 	}
 
 	async restoreBackup(

@@ -1,9 +1,36 @@
-import { Prisma, type PrismaClient } from "../generated/prisma/client";
+import {
+	Prisma,
+	type PrismaClient,
+	type Product,
+} from "../generated/prisma/client";
 import type { BackupData } from "./backupData";
 
 export interface SeededData {
 	adminEmail: string;
-	productIds: readonly string[];
+	products: readonly Product[];
+}
+
+// Catalogue edits through the admin API are live data too, so every seeded
+// product must still exist exactly as seeded, with nothing added.
+function catalogueMatchesSeed(
+	current: Product[],
+	seeded: readonly Product[],
+): boolean {
+	if (current.length !== seeded.length) return false;
+	const byId = new Map(current.map((product) => [product.id, product]));
+	return seeded.every((seed) => {
+		const product = byId.get(seed.id);
+		return (
+			product !== undefined &&
+			product.name === seed.name &&
+			product.description === seed.description &&
+			product.category === seed.category &&
+			product.pricePence === seed.pricePence &&
+			product.rating === seed.rating &&
+			product.reviewCount === seed.reviewCount &&
+			product.stock === seed.stock
+		);
+	});
 }
 
 export interface BackupRepository {
@@ -63,11 +90,11 @@ export class PrismaBackupRepository implements BackupRepository {
 					})) +
 					(await tx.userAddresses.count()) +
 					(await tx.order.count()) +
-					(await tx.review.count()) +
-					(await tx.product.count({
-						where: { id: { notIn: [...seeded.productIds] } },
-					}));
-				if (liveRows > 0) {
+					(await tx.review.count());
+				if (
+					liveRows > 0 ||
+					!catalogueMatchesSeed(await tx.product.findMany(), seeded.products)
+				) {
 					return false;
 				}
 
