@@ -1,6 +1,7 @@
 import * as argon2 from "argon2";
 import type { ChangePasswordDto } from "../dtos/changePasswordDto";
 import type { UpdateProfileDto } from "../dtos/updateProfileDto";
+import { AdminActivationRequiredError } from "../errors/adminActivationRequiredError";
 import { CurrentPasswordError } from "../errors/currentPasswordError";
 import { ProfileNotFoundError } from "../errors/profileNotFoundError";
 import type { ProfileRepository, ProfileUser } from "./profileRepository";
@@ -41,6 +42,9 @@ export class ProfileService {
 		input: ChangePasswordDto,
 	): Promise<void> {
 		const user = await this.getProfile(userId);
+		// Anyone holding a leaked seed password could change it, so only an
+		// operator can lift the first-login restriction (see activateAdmin).
+		if (user.mustChangePassword) throw new AdminActivationRequiredError();
 		if (
 			!(await this.verifyPassword(user.passwordHash, input.currentPassword))
 		) {

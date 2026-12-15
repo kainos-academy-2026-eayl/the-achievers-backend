@@ -1,6 +1,7 @@
 import { type RequestHandler, Router } from "express";
 import { parseChangePasswordDto } from "../dtos/changePasswordDto";
 import { parseUpdateProfileDto } from "../dtos/updateProfileDto";
+import { AdminActivationRequiredError } from "../errors/adminActivationRequiredError";
 import { CurrentPasswordError } from "../errors/currentPasswordError";
 import { EmailAlreadyRegisteredError } from "../errors/emailAlreadyRegisteredError";
 import { ProfileNotFoundError } from "../errors/profileNotFoundError";
@@ -88,6 +89,10 @@ export function createProfileRouter(
 			await profileService.changePassword(res.locals.userId, parsedBody.data);
 			res.sendStatus(204);
 		} catch (error) {
+			if (error instanceof AdminActivationRequiredError) {
+				res.status(403).json({ error: error.message });
+				return;
+			}
 			if (error instanceof CurrentPasswordError) {
 				res.status(400).json({
 					error: "Validation failed",
