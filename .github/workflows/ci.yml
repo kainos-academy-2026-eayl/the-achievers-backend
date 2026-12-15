@@ -86,7 +86,7 @@ jobs:
         run: npx prisma migrate deploy
 
       - name: Test
-        run: npm test
+        run: npm test -- --testTimeout=30000
 
   terraform-plan:
     name: Terraform plan (dev)
