@@ -46,6 +46,77 @@ function createLoginApp(findByEmail = vi.fn().mockResolvedValue(user)) {
 }
 
 describe("POST /api/login", () => {
+	it("locks an email after 5 failed attempts, even with the correct password", async () => {
+		const app = request(createLoginApp());
+		for (let i = 0; i < 5; i++) {
+			const response = await app
+				.post("/api/login")
+				.send({ email: user.email, password: "wrong-password" });
+			expect(response.status).toBe(401);
+		}
+
+		const locked = await app
+			.post("/api/login")
+			.send({ email: user.email, password });
+		expect(locked.status).toBe(429);
+		expect(locked.headers["retry-after"]).toBeDefined();
+	});
+
+	it("gives each forwarded client IP its own failed-login budget", async () => {
+		const app = request(createLoginApp());
+		// As received from the internal ingress: browser IP (added by the
+		// frontend server), then the frontend server's IP (added by the ingress).
+		const fromClient = (ip: string) => `${ip}, 10.0.0.5`;
+		const fail = (forwardedFor: string, i: number) =>
+			app
+				.post("/api/login")
+				.set("X-Forwarded-For", forwardedFor)
+				.send({ email: `unknown${i}@example.com`, password: "wrong" });
+
+		for (let i = 0; i < 30; i++) {
+			expect((await fail(fromClient("203.0.113.1"), i)).status).toBe(401);
+		}
+
+		expect((await fail(fromClient("203.0.113.1"), 30)).status).toBe(429);
+		expect(
+			(await fail(`198.51.100.9, ${fromClient("203.0.113.1")}`, 31)).status,
+		).toBe(429);
+		expect((await fail(fromClient("203.0.113.2"), 32)).status).toBe(401);
+	});
+
+	it("does not charge the IP budget for attempts rejected by the email limit", async () => {
+		const app = request(createLoginApp());
+		const attempt = (email: string) =>
+			app.post("/api/login").send({ email, password: "wrong-password" });
+
+		for (let i = 0; i < 5; i++) {
+			expect((await attempt(user.email)).status).toBe(401);
+		}
+		for (let i = 0; i < 25; i++) {
+			expect((await attempt(user.email)).status).toBe(429);
+		}
+
+		expect((await attempt("other@example.com")).status).toBe(401);
+	});
+
+	it("does not count successful logins towards the lockout", async () => {
+		const app = request(createLoginApp());
+		for (let i = 0; i < 4; i++) {
+			await app
+				.post("/api/login")
+				.send({ email: user.email, password: "wrong" });
+		}
+		const success = await app
+			.post("/api/login")
+			.send({ email: user.email, password });
+		expect(success.status).toBe(200);
+
+		const fifth = await app
+			.post("/api/login")
+			.send({ email: user.email, password: "wrong" });
+		expect(fifth.status).toBe(401);
+	});
+
 	it("issues an admin role claim for admin users", async () => {
 		const findByEmail = vi
 			.fn()

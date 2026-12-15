@@ -48,6 +48,13 @@ function getClientErrorStatus(error: unknown): number | undefined {
 		: undefined;
 }
 
+function emailRateLimitKey(req: Request): string | undefined {
+	const email = req.body?.email;
+	return typeof email === "string"
+		? `email:${email.trim().toLowerCase()}`
+		: undefined;
+}
+
 export function createApp(
 	userService: Pick<UserService, "register">,
 	productService: Pick<ProductService, "getAll" | "getById" | "delete">,
@@ -83,6 +90,11 @@ export function createApp(
 	},
 ): Express {
 	const app = express();
+	// Requests arrive browser -> frontend ingress -> frontend server -> this app's
+	// internal ingress. The frontend forwards the browser IP in X-Forwarded-For,
+	// so trust exactly those two hops for req.ip (used by the per-IP limiters).
+	// A number, not true, keeps any extra client-supplied entries untrusted.
+	app.set("trust proxy", 2);
 
 	app.disable("x-powered-by");
 	app.use(helmet());
@@ -143,7 +155,24 @@ export function createApp(
 			),
 		);
 	}
-	app.use("/api/login", createLoginRouter(loginService));
+	app.use(
+		"/api/login",
+		// Per-IP cap stops one source spraying many accounts. Per-email cap stops
+		// guessing against one account, even when the attacker rotates IPs.
+		// Only failed attempts count, so successful logins never lock anyone out.
+		createRateLimiter({
+			limit: 30,
+			windowMs: 15 * 60_000,
+			skipSuccessfulRequests: true,
+		}),
+		createRateLimiter({
+			limit: 5,
+			windowMs: 15 * 60_000,
+			skipSuccessfulRequests: true,
+			keyFor: emailRateLimitKey,
+		}),
+		createLoginRouter(loginService),
+	);
 	app.use(
 		"/api/logout",
 		createLogoutRouter(sessions, createRequireAuth(jwtSecret, sessions)),
@@ -199,12 +228,7 @@ export function createApp(
 			createRateLimiter({
 				limit: 5,
 				windowMs: 15 * 60_000,
-				keyFor: (req) => {
-					const email = req.body?.email;
-					return typeof email === "string"
-						? `email:${email.trim().toLowerCase()}`
-						: undefined;
-				},
+				keyFor: emailRateLimitKey,
 			}),
 			createResetPassRouter(resetPassService),
 		);

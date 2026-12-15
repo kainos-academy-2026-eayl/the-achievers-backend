@@ -111,8 +111,12 @@ ID in `sub`. The issuer is `the-achievers-backend` and audience is
 servers. Product creation and deletion require admin tokens; catalogue reads,
 registration, login and anonymous cart routes remain public. Protected routes
 verify signature, algorithm, issuer,
-audience, and expiry before trusting a token. Use HTTPS and login rate limiting
-before public deployment.
+audience, and expiry before trusting a token. Use HTTPS before public deployment.
+
+Failed logins are limited to 5 per email and 30 per client IP per 15 minutes
+(`429` with `Retry-After`); successful logins are not counted. The API trusts two
+proxy hops (its Container Apps ingress and the frontend server), so callers in
+front of it must forward the browser IP in `X-Forwarded-For`, as the frontend does.
 For an Express/Nunjucks frontend, keep the token in its server-side session rather
 than exposing it to browser scripts.
 
