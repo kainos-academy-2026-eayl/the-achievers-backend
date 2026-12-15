@@ -1,6 +1,8 @@
 import "dotenv/config";
 import { createApp } from "./app";
 import { PrismaSessionRepository } from "./auth/sessionRepository";
+import { PrismaBackupRepository } from "./backup/backupRepository";
+import { BackupService } from "./backup/backupService";
 import { PrismaCartRepository } from "./cart/cartRepository";
 import { CartService } from "./cart/cartService";
 import { bootstrapDatabase } from "./databaseStartup";
@@ -18,7 +20,7 @@ import { PrismaReviewRepository } from "./reviews/reviewRepository";
 import { ReviewService } from "./reviews/reviewService";
 import { PrismaSafeWordHintRepository } from "./safeWordHint/safeWordHintRepository";
 import { SafeWordHintService } from "./safeWordHint/safeWordHintService";
-import { seedDatabase } from "./seed";
+import { seedDatabase, seededAdminEmail, seededProducts } from "./seed";
 import { PrismaLoginRepository } from "./userLogin/loginRepository";
 import { LoginService } from "./userLogin/loginService";
 import { PrismaUserRepository } from "./userRegistration/userRepository";
@@ -83,6 +85,13 @@ const app = createApp(
 		service: new ReviewService(new PrismaReviewRepository(prisma)),
 		jwtSecret: process.env.JWT_SECRET,
 		sessions: sessionRepository,
+	},
+	{
+		service: new BackupService(new PrismaBackupRepository(prisma), {
+			adminEmail: seededAdminEmail,
+			products: seededProducts,
+		}),
+		jwtSecret: process.env.JWT_SECRET,
 	},
 );
 const stopOrderStatusWorker = startOrderStatusWorker(orderService);

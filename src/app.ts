@@ -8,6 +8,10 @@ import helmet from "helmet";
 import { createRequireAdmin } from "./auth/requireAdmin";
 import { createRequireAuth } from "./auth/requireAuth";
 import type { SessionRepository } from "./auth/sessionRepository";
+import {
+	type BackupApiService,
+	createBackupRouter,
+} from "./backup/backupController";
 import { type CartApiService, createCartRouter } from "./cart/cartController";
 import {
 	createAdminOrdersRouter,
@@ -88,6 +92,10 @@ export function createApp(
 		jwtSecret: string;
 		sessions: SessionRepository;
 	},
+	backup?: {
+		service: BackupApiService;
+		jwtSecret: string;
+	},
 ): Express {
 	const app = express();
 	// Requests arrive browser -> frontend ingress -> frontend server -> this app's
@@ -123,6 +131,16 @@ export function createApp(
 		}
 		next();
 	});
+
+	if (backup) {
+		app.use(
+			"/api/admin/backup",
+			createBackupRouter(
+				backup.service,
+				createRequireAdmin(backup.jwtSecret, sessions),
+			),
+		);
+	}
 
 	app.use(express.json({ limit: "10kb" }));
 

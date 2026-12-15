@@ -8,4 +8,5 @@ code_reviews/
 .terraform/
 *.tfstate
 *.tfstate.*
-tfplan
+tfplan# Admin database backups contain password hashes and personal data
+achievers-backup-*.json
