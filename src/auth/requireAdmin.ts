@@ -1,31 +1,43 @@
 import type { NextFunction, Request, Response } from "express";
-import { jwtVerify } from "jose";
+import {
+	InvalidTokenError,
+	type SessionLookup,
+	verifySessionToken,
+} from "./verifySessionToken";
 
-export function createRequireAdmin(jwtSecret: string) {
+export function createRequireAdmin(jwtSecret: string, sessions: SessionLookup) {
 	const signingKey = new TextEncoder().encode(jwtSecret);
 
 	return async (req: Request, res: Response, next: NextFunction) => {
-		const [scheme, token] = (req.get("Authorization") ?? "").split(" ");
-		if (scheme !== "Bearer" || !token) {
-			res.status(401).json({ error: "Authentication required" });
-			return;
-		}
-
 		try {
-			const { payload } = await jwtVerify(token, signingKey, {
-				algorithms: ["HS256"],
-				issuer: "the-achievers-backend",
-				audience: "the-achievers-api",
-				requiredClaims: ["exp"],
-			});
-			if (payload.role !== "admin") {
+			const { userId, sessionId, session } = await verifySessionToken(
+				req,
+				signingKey,
+				sessions,
+			);
+			// The role comes from the database, never from the token's claims.
+			if (!session.user.admin) {
 				res.status(403).json({ error: "Admin access required" });
 				return;
 			}
-			res.locals.userId = payload.sub;
-			next();
-		} catch {
-			res.status(401).json({ error: "Invalid or expired token" });
+			if (session.user.mustChangePassword) {
+				res.status(403).json({ error: "Password change required" });
+				return;
+			}
+			res.locals.userId = userId;
+			res.locals.sessionId = sessionId;
+		} catch (error) {
+			if (error instanceof InvalidTokenError) {
+				res.status(401).json({
+					error: error.missing
+						? "Authentication required"
+						: "Invalid or expired token",
+				});
+				return;
+			}
+			next(error);
+			return;
 		}
+		next();
 	};
 }

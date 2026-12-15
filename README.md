@@ -111,8 +111,12 @@ ID in `sub`. The issuer is `the-achievers-backend` and audience is
 servers. Product creation and deletion require admin tokens; catalogue reads,
 registration, login and anonymous cart routes remain public. Protected routes
 verify signature, algorithm, issuer,
-audience, and expiry before trusting a token. Use HTTPS and login rate limiting
-before public deployment.
+audience, and expiry before trusting a token. Use HTTPS before public deployment.
+
+Failed logins are limited to 5 per email and 30 per client IP per 15 minutes
+(`429` with `Retry-After`); successful logins are not counted. The API trusts two
+proxy hops (its Container Apps ingress and the frontend server), so callers in
+front of it must forward the browser IP in `X-Forwarded-For`, as the frontend does.
 For an Express/Nunjucks frontend, keep the token in its server-side session rather
 than exposing it to browser scripts.
 
@@ -244,6 +248,15 @@ ADMIN_PASSWORD='a-strong-password' npx prisma db seed
 
 Without `ADMIN_PASSWORD`, admin seeding is skipped while product seeding still
 runs.
+
+The seeded admin cannot use admin endpoints, or change its password through
+`PATCH /api/me/password` (`403`), until an operator with database access
+activates it with a new password. Activation also signs out every existing
+session for the account:
+
+```sh
+NEW_ADMIN_PASSWORD='another-strong-password' npm run activate-admin
+```
 
 ## Running with Docker
 

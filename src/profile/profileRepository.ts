@@ -13,6 +13,7 @@ export type ProfileUser = User & { addresses: UserAddresses[] };
 export interface ProfileRepository {
 	findById(id: number): Promise<ProfileUser | null>;
 	update(id: number, data: ProfileUpdateData): Promise<ProfileUser>;
+	updatePassword(id: number, passwordHash: string): Promise<void>;
 }
 
 const includeAddresses = {
@@ -88,5 +89,15 @@ export class PrismaProfileRepository implements ProfileRepository {
 			}
 			throw error;
 		}
+	}
+
+	async updatePassword(id: number, passwordHash: string): Promise<void> {
+		await this.prisma.$transaction(async (tx) => {
+			await tx.user.update({
+				where: { id },
+				data: { passwordHash, mustChangePassword: false },
+			});
+			await tx.session.deleteMany({ where: { userId: id } });
+		});
 	}
 }

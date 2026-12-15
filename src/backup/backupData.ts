@@ -18,7 +18,14 @@ export interface BackupData {
 	reviews: Review[];
 }
 
-type FieldType = "int" | "int?" | "number?" | "string" | "string?" | "date";
+type FieldType =
+	| "int"
+	| "int?"
+	| "number?"
+	| "string"
+	| "string?"
+	| "boolean"
+	| "date";
 
 // `satisfies` makes a schema change fail to compile until the backup format
 // is updated, so new columns cannot be silently left out of backups.
@@ -32,6 +39,7 @@ const tableFields = {
 		safeWordHint: "string?",
 		safeWordHash: "string?",
 		creditBalancePence: "int",
+		mustChangePassword: "boolean",
 		createdAt: "date",
 	},
 	admins: { id: "int", userId: "int", createdAt: "date" },
@@ -112,6 +120,8 @@ function parseField(value: unknown, type: FieldType): unknown {
 		case "string":
 		case "string?":
 			return typeof value === "string" ? value : undefined;
+		case "boolean":
+			return typeof value === "boolean" ? value : undefined;
 		case "date": {
 			if (typeof value !== "string") return undefined;
 			const date = new Date(value);

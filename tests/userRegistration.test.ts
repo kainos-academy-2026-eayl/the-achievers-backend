@@ -5,7 +5,12 @@ import { createApp } from "../src/app";
 import { EmailAlreadyRegisteredError } from "../src/errors/emailAlreadyRegisteredError";
 import type { UserRepository } from "../src/userRegistration/userRepository";
 import { UserService } from "../src/userRegistration/userService";
-import { emptyProfileFields, noCart, testJwtSecret } from "./helpers";
+import {
+	emptyProfileFields,
+	noCart,
+	testJwtSecret,
+	testSessions,
+} from "./helpers";
 
 const password = "LongEnoughPassword123!";
 const safeWordHint = "first-pet";
@@ -36,6 +41,7 @@ describe("user registration endpoints", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).post("/api/register").send({
@@ -71,6 +77,7 @@ describe("user registration endpoints", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const responses = await Promise.all([
@@ -90,6 +97,7 @@ describe("user registration endpoints", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).post("/api/register").send({
@@ -111,6 +119,7 @@ describe("user registration endpoints", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app)
@@ -132,6 +141,7 @@ describe("user registration endpoints", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).post("/api/register").send({
@@ -216,6 +226,7 @@ describe("UserService", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).post("/api/register").send({
@@ -237,6 +248,7 @@ describe("UserService", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).post("/api/register").send({
@@ -259,6 +271,7 @@ describe("UserService", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).post("/api/register").send({
@@ -281,6 +294,7 @@ describe("UserService", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).post("/api/register").send({
@@ -303,6 +317,7 @@ describe("UserService", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app)
@@ -326,6 +341,7 @@ describe("UserService", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app)

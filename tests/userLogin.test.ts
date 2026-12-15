@@ -9,7 +9,7 @@ import { PrismaClient, type User } from "../src/generated/prisma/client";
 import { PrismaLoginRepository } from "../src/userLogin/loginRepository";
 import { LoginService } from "../src/userLogin/loginService";
 import { UserService } from "../src/userRegistration/userService";
-import { emptyProfileFields, noCart } from "./helpers";
+import { emptyProfileFields, noCart, testSessions } from "./helpers";
 
 const jwtSecret = "test-only-secret-not-for-production-123456789";
 const password = "LongEnoughPassword123!";
@@ -38,13 +38,85 @@ function createLoginApp(findByEmail = vi.fn().mockResolvedValue(user)) {
 	return createApp(
 		noRegistration,
 		noProducts,
-		new LoginService({ findByEmail }, jwtSecret),
+		new LoginService({ findByEmail }, jwtSecret, testSessions),
 		noCart,
 		jwtSecret,
+		testSessions,
 	);
 }
 
 describe("POST /api/login", () => {
+	it("locks an email after 5 failed attempts, even with the correct password", async () => {
+		const app = request(createLoginApp());
+		for (let i = 0; i < 5; i++) {
+			const response = await app
+				.post("/api/login")
+				.send({ email: user.email, password: "wrong-password" });
+			expect(response.status).toBe(401);
+		}
+
+		const locked = await app
+			.post("/api/login")
+			.send({ email: user.email, password });
+		expect(locked.status).toBe(429);
+		expect(locked.headers["retry-after"]).toBeDefined();
+	});
+
+	it("gives each forwarded client IP its own failed-login budget", async () => {
+		const app = request(createLoginApp());
+		// As received from the internal ingress: browser IP (added by the
+		// frontend server), then the frontend server's IP (added by the ingress).
+		const fromClient = (ip: string) => `${ip}, 10.0.0.5`;
+		const fail = (forwardedFor: string, i: number) =>
+			app
+				.post("/api/login")
+				.set("X-Forwarded-For", forwardedFor)
+				.send({ email: `unknown${i}@example.com`, password: "wrong" });
+
+		for (let i = 0; i < 30; i++) {
+			expect((await fail(fromClient("203.0.113.1"), i)).status).toBe(401);
+		}
+
+		expect((await fail(fromClient("203.0.113.1"), 30)).status).toBe(429);
+		expect(
+			(await fail(`198.51.100.9, ${fromClient("203.0.113.1")}`, 31)).status,
+		).toBe(429);
+		expect((await fail(fromClient("203.0.113.2"), 32)).status).toBe(401);
+	});
+
+	it("does not charge the IP budget for attempts rejected by the email limit", async () => {
+		const app = request(createLoginApp());
+		const attempt = (email: string) =>
+			app.post("/api/login").send({ email, password: "wrong-password" });
+
+		for (let i = 0; i < 5; i++) {
+			expect((await attempt(user.email)).status).toBe(401);
+		}
+		for (let i = 0; i < 25; i++) {
+			expect((await attempt(user.email)).status).toBe(429);
+		}
+
+		expect((await attempt("other@example.com")).status).toBe(401);
+	});
+
+	it("does not count successful logins towards the lockout", async () => {
+		const app = request(createLoginApp());
+		for (let i = 0; i < 4; i++) {
+			await app
+				.post("/api/login")
+				.send({ email: user.email, password: "wrong" });
+		}
+		const success = await app
+			.post("/api/login")
+			.send({ email: user.email, password });
+		expect(success.status).toBe(200);
+
+		const fifth = await app
+			.post("/api/login")
+			.send({ email: user.email, password: "wrong" });
+		expect(fifth.status).toBe(401);
+	});
+
 	it("issues an admin role claim for admin users", async () => {
 		const findByEmail = vi
 			.fn()
@@ -57,6 +129,10 @@ describe("POST /api/login", () => {
 			new TextEncoder().encode(jwtSecret),
 		);
 		expect(payload.role).toBe("admin");
+		expect(payload.jti).toEqual(expect.any(String));
+		expect(await testSessions.findById(String(payload.jti))).toMatchObject({
+			userId: user.id,
+		});
 	});
 
 	it("normalizes email and returns a verifiable, expiring JWT and safe user details", async () => {
@@ -72,6 +148,7 @@ describe("POST /api/login", () => {
 			accessToken: expect.any(String),
 			tokenType: "Bearer",
 			expiresIn: 3600,
+			mustChangePassword: false,
 			user: {
 				email: user.email,
 				name: user.name,
@@ -92,6 +169,7 @@ describe("POST /api/login", () => {
 		expect(payload).toEqual({
 			sub: String(user.id),
 			role: "user",
+			jti: expect.any(String),
 			iss: "the-achievers-backend",
 			aud: "the-achievers-api",
 			iat: expect.any(Number),
@@ -156,6 +234,7 @@ describe("POST /api/login", () => {
 			{ login },
 			noCart,
 			jwtSecret,
+			testSessions,
 		);
 		const response = await request(app)
 			.post("/api/login")
@@ -217,6 +296,7 @@ describe("POST /api/login", () => {
 		const login = new LoginService(
 			{ findByEmail: async () => registeredUser },
 			jwtSecret,
+			testSessions,
 		);
 
 		await expect(
@@ -225,6 +305,7 @@ describe("POST /api/login", () => {
 			accessToken: expect.any(String),
 			tokenType: "Bearer",
 			expiresIn: 3600,
+			mustChangePassword: false,
 			user: {
 				email: user.email,
 				name: user.name,
@@ -234,17 +315,62 @@ describe("POST /api/login", () => {
 	});
 });
 
+describe("POST /api/logout", () => {
+	it("revokes the token so it gets 401 afterwards", async () => {
+		const app = createApp(
+			noRegistration,
+			noProducts,
+			new LoginService(
+				{ findByEmail: vi.fn().mockResolvedValue(user) },
+				jwtSecret,
+				testSessions,
+			),
+			noCart,
+			jwtSecret,
+			testSessions,
+			undefined,
+			{
+				service: {
+					getProfile: vi.fn().mockResolvedValue({ ...user, addresses: [] }),
+					updateProfile: vi.fn(),
+					changePassword: vi.fn(),
+				},
+				jwtSecret,
+				sessions: testSessions,
+			},
+		);
+		const login = await request(app)
+			.post("/api/login")
+			.send({ email: user.email, password })
+			.expect(200);
+		const auth = `Bearer ${login.body.accessToken}`;
+		await request(app).get("/api/me").set("Authorization", auth).expect(200);
+
+		const logout = await request(app)
+			.post("/api/logout")
+			.set("Authorization", auth);
+		expect(logout.status).toBe(204);
+
+		await request(app).get("/api/me").set("Authorization", auth).expect(401);
+		await request(app)
+			.post("/api/logout")
+			.set("Authorization", auth)
+			.expect(401);
+	});
+});
+
 describe("LoginService", () => {
 	it.each(["", "too-short"])("rejects an insecure JWT secret", (secret) => {
-		expect(() => new LoginService({ findByEmail: vi.fn() }, secret)).toThrow(
-			"JWT_SECRET must contain at least 32 bytes",
-		);
+		expect(
+			() => new LoginService({ findByEmail: vi.fn() }, secret, testSessions),
+		).toThrow("JWT_SECRET must contain at least 32 bytes");
 	});
 
 	it("rejects an unknown email", async () => {
 		const service = new LoginService(
 			{ findByEmail: async () => null },
 			jwtSecret,
+			testSessions,
 		);
 		await expect(
 			service.login({ email: user.email, password }, "203.0.113.7"),

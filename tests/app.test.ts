@@ -1,7 +1,7 @@
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { noCart, testJwtSecret } from "./helpers";
+import { noCart, testJwtSecret, testSessions } from "./helpers";
 
 describe("GET /health", () => {
 	it("returns a healthy response", async () => {
@@ -23,6 +23,7 @@ describe("GET /health", () => {
 			},
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).get("/health");
@@ -43,6 +44,7 @@ describe("GET /health", () => {
 			{ login: async () => ({}) as never },
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const api = await request(app).get("/api/products");

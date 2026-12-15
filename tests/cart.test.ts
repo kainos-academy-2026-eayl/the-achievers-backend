@@ -5,14 +5,14 @@ import { createApp } from "../src/app";
 import { PrismaCartRepository } from "../src/cart/cartRepository";
 import { CartService } from "../src/cart/cartService";
 import { MAX_CART_QUANTITY } from "../src/dtos/cartDto";
-import { PrismaLoginRepository } from "../src/userLogin/loginRepository";
-import { LoginService } from "../src/userLogin/loginService";
+import { createPrismaClient } from "../src/prismaClient";
 import { PrismaProductRepository } from "../src/products/productRepository";
 import { ProductService } from "../src/products/productService";
-import { createPrismaClient } from "../src/prismaClient";
+import { PrismaLoginRepository } from "../src/userLogin/loginRepository";
+import { LoginService } from "../src/userLogin/loginService";
 import { PrismaUserRepository } from "../src/userRegistration/userRepository";
 import { UserService } from "../src/userRegistration/userService";
-import { testJwtSecret } from "./helpers";
+import { testJwtSecret, testSessions } from "./helpers";
 
 const describeWithDatabase = describe.skipIf(!process.env.DATABASE_URL);
 const fixturePrefix = `cart-integration-${randomUUID()}`;
@@ -37,9 +37,11 @@ describeWithDatabase("cart API with PostgreSQL", () => {
 		new LoginService(
 			new PrismaLoginRepository(prisma),
 			"cart-integration-test-secret-with-at-least-32-bytes",
+			testSessions,
 		),
 		new CartService(new PrismaCartRepository(prisma), productRepository),
 		testJwtSecret,
+		testSessions,
 	);
 
 	function newCartId(): string {

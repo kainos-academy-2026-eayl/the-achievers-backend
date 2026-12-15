@@ -6,7 +6,7 @@ import { CartService } from "../src/cart/cartService";
 import { MAX_CART_QUANTITY } from "../src/dtos/cartDto";
 import { CartError } from "../src/errors/cartError";
 import type { Product } from "../src/generated/prisma/client";
-import { testJwtSecret } from "./helpers";
+import { testJwtSecret, testSessions } from "./helpers";
 
 const cartId = "8d0822af-42b7-4358-8dcd-88eabb610a30";
 const product: Product = {
@@ -41,6 +41,7 @@ function setup() {
 		{ login: vi.fn() },
 		service,
 		testJwtSecret,
+		testSessions,
 	);
 	return { repository, products, service, app };
 }
@@ -336,6 +337,7 @@ describe("frontend CORS", () => {
 			{ login: vi.fn() },
 			service,
 			testJwtSecret,
+			testSessions,
 			"https://shop.example",
 		);
 		const response = await request(app)

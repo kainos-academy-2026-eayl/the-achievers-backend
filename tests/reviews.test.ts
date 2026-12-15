@@ -4,13 +4,13 @@ import { SignJWT } from "jose";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
-import { createReviewsRouter } from "../src/reviews/reviewController";
 import { createPrismaClient } from "../src/prismaClient";
 import { PrismaProductRepository } from "../src/products/productRepository";
 import { ProductService } from "../src/products/productService";
+import { createReviewsRouter } from "../src/reviews/reviewController";
 import { PrismaReviewRepository } from "../src/reviews/reviewRepository";
 import { ReviewService } from "../src/reviews/reviewService";
-import { noCart } from "./helpers";
+import { noCart, testSessions } from "./helpers";
 
 const describeWithDatabase = describe.skipIf(!process.env.DATABASE_URL);
 const jwtSecret = "reviews-integration-test-secret-with-at-least-32-bytes";
@@ -74,6 +74,7 @@ describeWithDatabase("reviews API with PostgreSQL", () => {
 		{ login: vi.fn() },
 		noCart,
 		jwtSecret,
+		testSessions,
 		undefined,
 		undefined,
 		undefined,
@@ -83,6 +84,7 @@ describeWithDatabase("reviews API with PostgreSQL", () => {
 		{
 			service: new ReviewService(new PrismaReviewRepository(prisma)),
 			jwtSecret,
+			sessions: testSessions,
 		},
 	);
 	const userIds: number[] = [];
@@ -99,6 +101,7 @@ describeWithDatabase("reviews API with PostgreSQL", () => {
 		const token = await new SignJWT({ role: "user" })
 			.setProtectedHeader({ alg: "HS256", typ: "JWT" })
 			.setSubject(String(user.id))
+			.setJti(testSessions.add(user.id))
 			.setIssuer("the-achievers-backend")
 			.setAudience("the-achievers-api")
 			.setIssuedAt()

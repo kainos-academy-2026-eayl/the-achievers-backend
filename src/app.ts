@@ -7,21 +7,22 @@ import express, {
 import helmet from "helmet";
 import { createRequireAdmin } from "./auth/requireAdmin";
 import { createRequireAuth } from "./auth/requireAuth";
+import type { SessionRepository } from "./auth/sessionRepository";
 import {
 	type BackupApiService,
 	createBackupRouter,
 } from "./backup/backupController";
 import { type CartApiService, createCartRouter } from "./cart/cartController";
 import {
-	createProductCreationRouter,
-	createProductUpdateRouter,
-	createProductsRouter,
-} from "./products/productController";
-import {
 	createAdminOrdersRouter,
 	createOrdersRouter,
 	type OrderApiService,
 } from "./orders/orderController";
+import {
+	createProductCreationRouter,
+	createProductsRouter,
+	createProductUpdateRouter,
+} from "./products/productController";
 import type { ProductService } from "./products/productService";
 import { createProfileRouter } from "./profile/profileController";
 import type { ProfileService } from "./profile/profileService";
@@ -36,6 +37,7 @@ import { createSafeWordHintRouter } from "./safeWordHint/safeWordHintController"
 import type { SafeWordHintService } from "./safeWordHint/safeWordHintService";
 import { createLoginRouter } from "./userLogin/loginController";
 import type { LoginService } from "./userLogin/loginService";
+import { createLogoutRouter } from "./userLogin/logoutController";
 import { createUsersRouter } from "./userRegistration/userController";
 import type { UserService } from "./userRegistration/userService";
 
@@ -50,30 +52,45 @@ function getClientErrorStatus(error: unknown): number | undefined {
 		: undefined;
 }
 
+function emailRateLimitKey(req: Request): string | undefined {
+	const email = req.body?.email;
+	return typeof email === "string"
+		? `email:${email.trim().toLowerCase()}`
+		: undefined;
+}
+
 export function createApp(
 	userService: Pick<UserService, "register">,
 	productService: Pick<ProductService, "getAll" | "getById" | "delete">,
 	loginService: Pick<LoginService, "login">,
 	cartService: CartApiService,
 	jwtSecret: string,
+	sessions: SessionRepository,
 	frontendOrigin = "http://localhost:8000",
 	profile?: {
-		service: Pick<ProfileService, "getProfile" | "updateProfile">;
+		service: Pick<
+			ProfileService,
+			"getProfile" | "updateProfile" | "changePassword"
+		>;
 		jwtSecret: string;
+		sessions: SessionRepository;
 	},
 	adminProducts?: {
 		service: Pick<ProductService, "create" | "update" | "getById">;
 		jwtSecret: string;
+		sessions: SessionRepository;
 	},
 	orders?: {
 		service: OrderApiService;
 		jwtSecret: string;
+		sessions: SessionRepository;
 	},
 	safeWordHintService?: Pick<SafeWordHintService, "getSafeWordHint">,
 	resetPassService?: Pick<ResetPassService, "verifySafeWord" | "resetPassword">,
 	reviews?: {
 		service: ReviewApiService;
 		jwtSecret: string;
+		sessions: SessionRepository;
 	},
 	backup?: {
 		service: BackupApiService;
@@ -81,6 +98,11 @@ export function createApp(
 	},
 ): Express {
 	const app = express();
+	// Requests arrive browser -> frontend ingress -> frontend server -> this app's
+	// internal ingress. The frontend forwards the browser IP in X-Forwarded-For,
+	// so trust exactly those two hops for req.ip (used by the per-IP limiters).
+	// A number, not true, keeps any extra client-supplied entries untrusted.
+	app.set("trust proxy", 2);
 
 	app.disable("x-powered-by");
 	app.use(helmet());
@@ -113,7 +135,10 @@ export function createApp(
 	if (backup) {
 		app.use(
 			"/api/admin/backup",
-			createBackupRouter(backup.service, createRequireAdmin(backup.jwtSecret)),
+			createBackupRouter(
+				backup.service,
+				createRequireAdmin(backup.jwtSecret, sessions),
+			),
 		);
 	}
 
@@ -127,45 +152,72 @@ export function createApp(
 	app.use("/api/register", usersRouter);
 	app.use(
 		"/api/products",
-		createProductsRouter(productService, createRequireAdmin(jwtSecret)),
+		createProductsRouter(
+			productService,
+			createRequireAdmin(jwtSecret, sessions),
+		),
 	);
 	if (adminProducts) {
 		app.use(
 			"/api/products",
 			createProductCreationRouter(
 				adminProducts.service,
-				createRequireAdmin(adminProducts.jwtSecret),
+				createRequireAdmin(adminProducts.jwtSecret, adminProducts.sessions),
 			),
 		);
 		app.use(
 			"/api/products",
 			createProductUpdateRouter(
 				adminProducts.service,
-				createRequireAdmin(adminProducts.jwtSecret),
+				createRequireAdmin(adminProducts.jwtSecret, adminProducts.sessions),
 			),
 		);
 	}
-	app.use("/api/login", createLoginRouter(loginService));
+	app.use(
+		"/api/login",
+		// Per-IP cap stops one source spraying many accounts. Per-email cap stops
+		// guessing against one account, even when the attacker rotates IPs.
+		// Only failed attempts count, so successful logins never lock anyone out.
+		createRateLimiter({
+			limit: 30,
+			windowMs: 15 * 60_000,
+			skipSuccessfulRequests: true,
+		}),
+		createRateLimiter({
+			limit: 5,
+			windowMs: 15 * 60_000,
+			skipSuccessfulRequests: true,
+			keyFor: emailRateLimitKey,
+		}),
+		createLoginRouter(loginService),
+	);
+	app.use(
+		"/api/logout",
+		createLogoutRouter(sessions, createRequireAuth(jwtSecret, sessions)),
+	);
 	app.use("/api/cart", createCartRouter(cartService));
 	if (profile) {
 		app.use(
 			"/api/me",
 			createProfileRouter(
 				profile.service,
-				createRequireAuth(profile.jwtSecret),
+				createRequireAuth(profile.jwtSecret, profile.sessions),
 			),
 		);
 	}
 	if (orders) {
 		app.use(
 			"/api/orders",
-			createOrdersRouter(orders.service, createRequireAuth(orders.jwtSecret)),
+			createOrdersRouter(
+				orders.service,
+				createRequireAuth(orders.jwtSecret, orders.sessions),
+			),
 		);
 		app.use(
 			"/api/admin/orders",
 			createAdminOrdersRouter(
 				orders.service,
-				createRequireAdmin(orders.jwtSecret),
+				createRequireAdmin(orders.jwtSecret, orders.sessions),
 			),
 		);
 	}
@@ -182,7 +234,7 @@ export function createApp(
 			"/api/reviews",
 			createReviewsRouter(
 				reviews.service,
-				createRequireAuth(reviews.jwtSecret),
+				createRequireAuth(reviews.jwtSecret, reviews.sessions),
 			),
 		);
 	}
@@ -194,12 +246,7 @@ export function createApp(
 			createRateLimiter({
 				limit: 5,
 				windowMs: 15 * 60_000,
-				keyFor: (req) => {
-					const email = req.body?.email;
-					return typeof email === "string"
-						? `email:${email.trim().toLowerCase()}`
-						: undefined;
-				},
+				keyFor: emailRateLimitKey,
 			}),
 			createResetPassRouter(resetPassService),
 		);

@@ -12,7 +12,7 @@ import { BackupService } from "../src/backup/backupService";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { seedDatabase, seededAdminEmail, seededProducts } from "../src/seed";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { noCart, testJwtSecret } from "./helpers";
+import { noCart, testJwtSecret, testSessions } from "./helpers";
 
 const passphrase = "correct horse battery staple";
 
@@ -20,6 +20,7 @@ function token(role: "admin" | "user") {
 	return new SignJWT({ role })
 		.setProtectedHeader({ alg: "HS256", typ: "JWT" })
 		.setSubject("1")
+		.setJti(testSessions.add(1, { admin: role === "admin" }))
 		.setIssuer("the-achievers-backend")
 		.setAudience("the-achievers-api")
 		.setIssuedAt()
@@ -34,6 +35,7 @@ function appWith(service: BackupApiService) {
 		{ login: vi.fn() },
 		noCart,
 		testJwtSecret,
+		testSessions,
 		undefined,
 		undefined,
 		undefined,
