@@ -173,7 +173,13 @@ export async function seedDatabase(
 		const email = adminSeed.email.trim().toLowerCase();
 		// An admin created before KAN-58 may still use the seeded password; make
 		// them change it too.
-		const existing = await prisma.user.findUnique({ where: { email } });
+		const existing = await prisma.user.findUnique({
+			where: { email },
+			include: { admin: true },
+		});
+		if (existing && !existing.admin) {
+			throw new Error("Admin seed email belongs to a non-admin account");
+		}
 		const stillUsesSeededPassword =
 			existing !== null &&
 			(await argon2.verify(existing.passwordHash, adminPassword));
