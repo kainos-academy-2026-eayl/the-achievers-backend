@@ -92,9 +92,12 @@ export class PrismaProfileRepository implements ProfileRepository {
 	}
 
 	async updatePassword(id: number, passwordHash: string): Promise<void> {
-		await this.prisma.user.update({
-			where: { id },
-			data: { passwordHash, mustChangePassword: false },
+		await this.prisma.$transaction(async (tx) => {
+			await tx.user.update({
+				where: { id },
+				data: { passwordHash, mustChangePassword: false },
+			});
+			await tx.session.deleteMany({ where: { userId: id } });
 		});
 	}
 }
