@@ -1,5 +1,6 @@
 import * as argon2 from "argon2";
 import { SignJWT } from "jose";
+import { writeAuditLog } from "../auditLog";
 import { TOKEN_AUDIENCE, TOKEN_ISSUER } from "../auth/requireAuth";
 import { InvalidCredentialsError } from "../errors/invalidCredentialsError";
 import { toUserResponseDto } from "../mappers/userMapper";
@@ -24,15 +25,27 @@ export class LoginService {
 		}
 	}
 
-	async login(input: LoginUserDto) {
+	async login(input: LoginUserDto, ip: string) {
 		const user = await this.loginRepository.findByEmail(input.email);
 		const passwordMatches = await argon2.verify(
 			user?.passwordHash ?? dummyPasswordHash,
 			input.password,
 		);
 		if (!user || !passwordMatches) {
+			writeAuditLog({
+				userId: user ? String(user.id) : null,
+				action: "login.failure",
+				target: "login",
+				ip,
+			});
 			throw new InvalidCredentialsError();
 		}
+		writeAuditLog({
+			userId: String(user.id),
+			action: "login.success",
+			target: "login",
+			ip,
+		});
 
 		const isAdmin = Boolean(user.admin);
 		const role = isAdmin ? "admin" : "user";
