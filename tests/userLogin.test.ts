@@ -2,7 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import * as argon2 from "argon2";
 import { jwtVerify } from "jose";
 import request from "supertest";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { InvalidCredentialsError } from "../src/errors/invalidCredentialsError";
 import { PrismaClient, type User } from "../src/generated/prisma/client";
@@ -219,18 +219,18 @@ describe("POST /api/login", () => {
 			jwtSecret,
 		);
 
-		await expect(login.login({ email: user.email, password })).resolves.toEqual(
-			{
-				accessToken: expect.any(String),
-				tokenType: "Bearer",
-				expiresIn: 3600,
-				user: {
-					email: user.email,
-					name: user.name,
-					createdAt: user.createdAt,
-				},
+		await expect(
+			login.login({ email: user.email, password }, "203.0.113.7"),
+		).resolves.toEqual({
+			accessToken: expect.any(String),
+			tokenType: "Bearer",
+			expiresIn: 3600,
+			user: {
+				email: user.email,
+				name: user.name,
+				createdAt: user.createdAt,
 			},
-		);
+		});
 	});
 });
 
@@ -247,8 +247,45 @@ describe("LoginService", () => {
 			jwtSecret,
 		);
 		await expect(
-			service.login({ email: user.email, password }),
+			service.login({ email: user.email, password }, "203.0.113.7"),
 		).rejects.toBeInstanceOf(InvalidCredentialsError);
+	});
+});
+
+describe("login audit log", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("logs a success and a failure with the forwarded IP and nothing sensitive", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		const app = createLoginApp();
+		await request(app)
+			.post("/api/login")
+			.set("X-Forwarded-For", "203.0.113.7, 10.0.0.4")
+			.send({ email: user.email, password });
+		await request(app)
+			.post("/api/login")
+			.set("X-Forwarded-For", "203.0.113.7")
+			.send({ email: user.email, password: "incorrect" });
+
+		const entries = log.mock.calls.map(([line]) => JSON.parse(String(line)));
+		expect(entries).toEqual([
+			{
+				userId: "1",
+				action: "login.success",
+				target: "login",
+				timestamp: expect.any(String),
+				ip: "203.0.113.7",
+			},
+			{
+				userId: "1",
+				action: "login.failure",
+				target: "login",
+				timestamp: expect.any(String),
+				ip: "203.0.113.7",
+			},
+		]);
 	});
 });
 
