@@ -7,6 +7,10 @@ import express, {
 import helmet from "helmet";
 import { createRequireAdmin } from "./auth/requireAdmin";
 import { createRequireAuth } from "./auth/requireAuth";
+import {
+	type BackupApiService,
+	createBackupRouter,
+} from "./backup/backupController";
 import { type CartApiService, createCartRouter } from "./cart/cartController";
 import {
 	createProductCreationRouter,
@@ -71,6 +75,10 @@ export function createApp(
 		service: ReviewApiService;
 		jwtSecret: string;
 	},
+	backup?: {
+		service: BackupApiService;
+		jwtSecret: string;
+	},
 ): Express {
 	const app = express();
 
@@ -101,6 +109,13 @@ export function createApp(
 		}
 		next();
 	});
+
+	if (backup) {
+		app.use(
+			"/api/admin/backup",
+			createBackupRouter(backup.service, createRequireAdmin(backup.jwtSecret)),
+		);
+	}
 
 	app.use(express.json({ limit: "10kb" }));
 

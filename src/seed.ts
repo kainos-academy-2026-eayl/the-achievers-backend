@@ -157,6 +157,9 @@ const products = [
 	},
 ] satisfies Prisma.ProductCreateInput[];
 
+export const seededAdminEmail = adminSeed.email.trim().toLowerCase();
+export const seededProductIds: readonly string[] = products.map(({ id }) => id);
+
 export async function seedDatabase(
 	prisma: Pick<PrismaClient, "user" | "admin" | "product">,
 	adminPassword: string | undefined,
@@ -170,7 +173,7 @@ export async function seedDatabase(
 		const passwordHash = await argon2.hash(adminPassword, {
 			type: argon2.argon2id,
 		});
-		const email = adminSeed.email.trim().toLowerCase();
+		const email = seededAdminEmail;
 		const user = await prisma.user.upsert({
 			where: { email },
 			update: { name: adminSeed.name, passwordHash },

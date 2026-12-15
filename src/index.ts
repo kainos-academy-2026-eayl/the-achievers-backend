@@ -1,5 +1,7 @@
 import "dotenv/config";
 import { createApp } from "./app";
+import { PrismaBackupRepository } from "./backup/backupRepository";
+import { BackupService } from "./backup/backupService";
 import { PrismaCartRepository } from "./cart/cartRepository";
 import { CartService } from "./cart/cartService";
 import { bootstrapDatabase } from "./databaseStartup";
@@ -15,7 +17,7 @@ import { PrismaResetPassRepository } from "./resetPass/resetPassRepository";
 import { ResetPassService } from "./resetPass/resetPassService";
 import { PrismaReviewRepository } from "./reviews/reviewRepository";
 import { ReviewService } from "./reviews/reviewService";
-import { seedDatabase } from "./seed";
+import { seedDatabase, seededAdminEmail, seededProductIds } from "./seed";
 import { PrismaSafeWordHintRepository } from "./safeWordHint/safeWordHintRepository";
 import { SafeWordHintService } from "./safeWordHint/safeWordHintService";
 import { PrismaLoginRepository } from "./userLogin/loginRepository";
@@ -74,6 +76,13 @@ const app = createApp(
 	new ResetPassService(new PrismaResetPassRepository(prisma)),
 	{
 		service: new ReviewService(new PrismaReviewRepository(prisma)),
+		jwtSecret: process.env.JWT_SECRET,
+	},
+	{
+		service: new BackupService(new PrismaBackupRepository(prisma), {
+			adminEmail: seededAdminEmail,
+			productIds: seededProductIds,
+		}),
 		jwtSecret: process.env.JWT_SECRET,
 	},
 );

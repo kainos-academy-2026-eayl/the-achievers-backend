@@ -167,6 +167,29 @@ configured frontend origin allow the `Authorization` header.
 Run `npm test -- tests/productDeletion.test.ts tests/products.test.ts tests/requireAdmin.test.ts`.
 These isolated tests require no running database.
 
+## Admin backup and restore
+
+The deployed database is wiped on every restart or redeploy, so admins can
+download a backup and restore it afterwards. Both routes need an admin Bearer
+token (non-admins get `403`) and are written to the audit log.
+
+- `POST /api/admin/backup` with `{"passphrase":"..."}` (12–128 characters)
+  downloads users (with addresses and admin roles), products, orders (with
+  items) and reviews as an `achievers-backup-<timestamp>.json` attachment.
+- `POST /api/admin/backup/restore` with `{"passphrase":"...","backup":<file contents>}`
+  restores it, up to 25 MB. A wrong passphrase or modified file returns `400`.
+
+The file is encrypted with AES-256-GCM using a key derived from the passphrase
+with argon2id, because it contains password hashes. **A lost passphrase cannot
+be recovered.** Restore only runs on a freshly seeded database (just the seeded
+admin and products, no other users, addresses, orders or reviews) and returns
+`409` otherwise, so it cannot overwrite live data. Anything added since the last
+backup is lost on a wipe, so back up regularly. Store backups somewhere safe and
+never commit them; `achievers-backup-*.json` is git-ignored.
+
+Run `set -a; . ./.env; set +a; npm test -- tests/backup.test.ts`. The database
+tests create and drop their own temporary database.
+
 ## Local development
 
 Ensure `.env` has a valid `DATABASE_URL`, `PORT`, and `JWT_SECRET`, then start
