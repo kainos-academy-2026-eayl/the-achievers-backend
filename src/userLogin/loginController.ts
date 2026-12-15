@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { getClientIp } from "../auditLog";
 import { parseLoginUserDto } from "../dtos/loginUserDto";
 import { InvalidCredentialsError } from "../errors/invalidCredentialsError";
 import type { LoginService } from "./loginService";
@@ -17,7 +18,10 @@ export function createLoginRouter(
 		}
 
 		try {
-			const result = await loginService.login(parsedBody.data);
+			const result = await loginService.login(
+				parsedBody.data,
+				getClientIp(req),
+			);
 			res.status(200).json(result);
 		} catch (error) {
 			if (error instanceof InvalidCredentialsError) {

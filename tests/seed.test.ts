@@ -62,6 +62,7 @@ describe("seedDatabase", () => {
 		const password = "a-long-admin-password";
 		prisma.user.findUnique.mockResolvedValue({
 			passwordHash: await argon2.hash(password),
+			admin: { id: 1, userId: 7 },
 		});
 
 		await seedDatabase(prisma as never, password);
@@ -77,6 +78,7 @@ describe("seedDatabase", () => {
 		const prisma = createPrismaMock();
 		prisma.user.findUnique.mockResolvedValue({
 			passwordHash: await argon2.hash("their-own-new-password"),
+			admin: { id: 1, userId: 7 },
 		});
 
 		await seedDatabase(prisma as never, "a-long-admin-password");

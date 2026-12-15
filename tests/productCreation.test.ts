@@ -112,6 +112,24 @@ describe("POST /api/products", () => {
 		expect(response.headers["cache-control"]).toBe("no-store");
 	});
 
+	it("writes an audit log line with only the fixed fields", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		const { app } = setup();
+		await request(app)
+			.post("/api/products")
+			.set("Authorization", `Bearer ${await token()}`)
+			.set("X-Forwarded-For", "203.0.113.7")
+			.send(input)
+			.expect(201);
+		expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual({
+			userId: "1",
+			action: "product.create",
+			target: "product:test-product",
+			timestamp: expect.any(String),
+			ip: "203.0.113.7",
+		});
+	});
+
 	it("generates distinct IDs even for products with the same name", async () => {
 		const { app, create } = setup();
 		const authorization = `Bearer ${await token()}`;
