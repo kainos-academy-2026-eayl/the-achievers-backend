@@ -7,7 +7,7 @@ import { parseUpdateProductDto } from "../src/dtos/updateProductDto";
 import { Prisma, PrismaClient } from "../src/generated/prisma/client";
 import { PrismaProductRepository } from "../src/products/productRepository";
 import { ProductService } from "../src/products/productService";
-import { noCart } from "./helpers";
+import { noCart, testSessions } from "./helpers";
 
 const secret = "test-only-product-update-signing-secret";
 const input = {
@@ -40,6 +40,9 @@ async function auth(
 	const token = await new SignJWT({ role: options.role ?? "admin" })
 		.setProtectedHeader({ alg: "HS256" })
 		.setSubject("1")
+		.setJti(
+			testSessions.add(1, { admin: (options.role ?? "admin") === "admin" }),
+		)
 		.setIssuer(options.issuer ?? "the-achievers-backend")
 		.setAudience(options.audience ?? "the-achievers-api")
 		.setExpirationTime(options.expiresIn ?? "1h")
@@ -62,9 +65,10 @@ function setup() {
 		{ login: vi.fn() },
 		noCart,
 		secret,
+		testSessions,
 		undefined,
 		undefined,
-		{ service, jwtSecret: secret },
+		{ service, jwtSecret: secret, sessions: testSessions },
 	);
 	return { app, update, find };
 }

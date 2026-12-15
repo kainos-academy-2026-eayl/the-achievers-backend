@@ -21,11 +21,23 @@ model User {
   safeWordHint String?
   safeWordHash String?
   creditBalancePence Int @default(10000000)
+  mustChangePassword Boolean @default(false)
   createdAt    DateTime @default(now())
   addresses    UserAddresses[]
   admin        Admin?
   orders       Order[]
   reviews      Review[]
+  sessions     Session[]
+}
+
+// One row per issued JWT; the id is the token's "jti". Deleting the row revokes the token.
+model Session {
+  id        String   @id
+  userId    Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Admin {

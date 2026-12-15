@@ -6,7 +6,7 @@ import type { ResetPassRepository } from "../src/resetPass/resetPassRepository";
 import { ResetPassService } from "../src/resetPass/resetPassService";
 import type { LoginRepository } from "../src/userLogin/loginRepository";
 import { LoginService } from "../src/userLogin/loginService";
-import { noCart, testJwtSecret } from "./helpers";
+import { noCart, testJwtSecret, testSessions } from "./helpers";
 
 const email = "customer@example.com";
 const safeWord = "Biscuit";
@@ -47,9 +47,10 @@ function createResetApp() {
 	const app = createApp(
 		{ register: vi.fn() },
 		{ getAll: async () => [], getById: async () => null, delete: vi.fn() },
-		new LoginService(loginRepository, testJwtSecret),
+		new LoginService(loginRepository, testJwtSecret, testSessions),
 		noCart,
 		testJwtSecret,
+		testSessions,
 		undefined,
 		undefined,
 		undefined,
@@ -232,6 +233,7 @@ describe("POST /api/reset-password", () => {
 			{ login: vi.fn() },
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 		const response = await request(app)
 			.post("/api/reset-password")

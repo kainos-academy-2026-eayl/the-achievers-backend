@@ -1,7 +1,7 @@
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
-import { noCart, testJwtSecret } from "./helpers";
+import { noCart, testJwtSecret, testSessions } from "./helpers";
 
 const noRegistration = { register: vi.fn() };
 const noLogin = { login: vi.fn() };
@@ -38,6 +38,7 @@ describe("GET /api/products", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).get("/api/products");
@@ -76,6 +77,7 @@ describe("GET /api/products", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).get("/api/products");
@@ -93,6 +95,7 @@ describe("GET /api/products", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).get("/api/products");
@@ -122,6 +125,7 @@ describe("GET /api/products/:id", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).get("/api/products/calluminator");
@@ -149,6 +153,7 @@ describe("GET /api/products/:id", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).get("/api/products/does-not-exist");
@@ -166,6 +171,7 @@ describe("GET /api/products/:id", () => {
 			noLogin,
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 
 		const response = await request(app).get("/api/products/calluminator");

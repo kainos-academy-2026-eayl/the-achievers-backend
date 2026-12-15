@@ -16,6 +16,7 @@
     "test": "vitest run",
     "migrate": "npx prisma migrate dev",
     "seed": "npx prisma db seed",
+    "activate-admin": "tsx prisma/activateAdmin.ts",
     "migrateExisting": "npx prisma migrate deploy"
   },
   "keywords": [],

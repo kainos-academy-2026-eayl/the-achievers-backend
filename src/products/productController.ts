@@ -32,7 +32,7 @@ export function createProductsRouter(
 			return;
 		}
 		writeAuditLog({
-			userId: res.locals.userId,
+			userId: String(res.locals.userId),
 			action: "product.delete",
 			target: `product:${req.params.id}`,
 			ip: getClientIp(req),
@@ -60,7 +60,7 @@ export function createProductCreationRouter(
 		}
 		const product = await productService.create(parsed.data);
 		writeAuditLog({
-			userId: res.locals.userId,
+			userId: String(res.locals.userId),
 			action: "product.create",
 			target: `product:${product.id}`,
 			ip: getClientIp(req),
@@ -99,7 +99,7 @@ export function createProductUpdateRouter(
 			return;
 		}
 		writeAuditLog({
-			userId: res.locals.userId,
+			userId: String(res.locals.userId),
 			action: "product.update",
 			target: `product:${product.id}`,
 			ip: getClientIp(req),

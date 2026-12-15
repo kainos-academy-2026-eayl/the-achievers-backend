@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { SignJWT } from "jose";
+import { decodeJwt, SignJWT } from "jose";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { PrismaSessionRepository } from "../src/auth/sessionRepository";
 import { PrismaCartRepository } from "../src/cart/cartRepository";
 import { CartService } from "../src/cart/cartService";
 import { SAFE_WORD_HINTS } from "../src/dtos/registerUserDto";
@@ -22,17 +23,20 @@ if (!jwtSecret) {
 }
 
 const prisma = createPrismaClient();
+const sessions = new PrismaSessionRepository(prisma);
 const productRepository = new PrismaProductRepository(prisma);
 const app = createApp(
 	new UserService(new PrismaUserRepository(prisma)),
 	new ProductService(productRepository),
-	new LoginService(new PrismaLoginRepository(prisma), jwtSecret),
+	new LoginService(new PrismaLoginRepository(prisma), jwtSecret, sessions),
 	new CartService(new PrismaCartRepository(prisma), productRepository),
 	jwtSecret,
+	sessions,
 	undefined,
 	{
 		service: new ProfileService(new PrismaProfileRepository(prisma)),
 		jwtSecret,
+		sessions: sessions,
 	},
 );
 
@@ -75,6 +79,7 @@ async function createCustomer(): Promise<Customer> {
 
 function signToken(
 	sub: string,
+	jti: string,
 	options: {
 		secret?: string;
 		issuer?: string;
@@ -86,6 +91,7 @@ function signToken(
 	const token = new SignJWT({})
 		.setProtectedHeader({ alg: "HS256", typ: "JWT" })
 		.setSubject(sub)
+		.setJti(jti)
 		.setIssuer(options.issuer ?? "the-achievers-backend")
 		.setAudience("the-achievers-api")
 		.setIssuedAt(now - 7200);
@@ -219,7 +225,9 @@ describe("GET /api/me", () => {
 		["wrong secret", { secret: `wrong-${randomUUID()}-${randomUUID()}` }],
 		["wrong issuer", { issuer: "someone-else" }],
 	])("rejects %s tokens", async (_label, options) => {
-		const token = await signToken(String(customer.id), options);
+		// Reuse the customer's real session so only the tested property is wrong.
+		const { jti } = decodeJwt(customer.token);
+		const token = await signToken(String(customer.id), String(jti), options);
 		const response = await request(app)
 			.get("/api/me")
 			.set("Authorization", `Bearer ${token}`);
@@ -227,7 +235,7 @@ describe("GET /api/me", () => {
 		expect(response.status).toBe(401);
 	});
 
-	it("returns 404 when the user no longer exists", async () => {
+	it("rejects tokens for users who no longer exist", async () => {
 		const deleted = await createCustomer();
 		await prisma.user.delete({ where: { id: deleted.id } });
 
@@ -235,7 +243,8 @@ describe("GET /api/me", () => {
 			.get("/api/me")
 			.set("Authorization", deleted.auth);
 
-		expect(response.status).toBe(404);
+		// Deleting the user cascades to their sessions, so the token is revoked.
+		expect(response.status).toBe(401);
 	});
 });
 

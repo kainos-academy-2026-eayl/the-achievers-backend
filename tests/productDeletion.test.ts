@@ -6,12 +6,13 @@ import { createApp } from "../src/app";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaProductRepository } from "../src/products/productRepository";
 import { ProductService } from "../src/products/productService";
-import { noCart, testJwtSecret } from "./helpers";
+import { noCart, testJwtSecret, testSessions } from "./helpers";
 
 async function token(role = "admin", expiresIn = "1h", secret = testJwtSecret) {
 	return new SignJWT({ role })
 		.setProtectedHeader({ alg: "HS256" })
 		.setSubject("1")
+		.setJti(testSessions.add(1, { admin: role === "admin" }))
 		.setIssuer("the-achievers-backend")
 		.setAudience("the-achievers-api")
 		.setExpirationTime(expiresIn)
@@ -30,6 +31,7 @@ function setup() {
 		{ login: vi.fn() },
 		noCart,
 		testJwtSecret,
+		testSessions,
 	);
 	return { app, deleteMany };
 }

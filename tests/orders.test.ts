@@ -10,6 +10,7 @@ import { OrderService } from "../src/orders/orderService";
 import { createPrismaClient } from "../src/prismaClient";
 import { PrismaProductRepository } from "../src/products/productRepository";
 import { ProductService } from "../src/products/productService";
+import { testSessions } from "./helpers";
 
 const noRegistration = { register: vi.fn() };
 const noLogin = { login: vi.fn() };
@@ -39,12 +40,14 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 		noLogin,
 		new CartService(new PrismaCartRepository(prisma), productRepository),
 		jwtSecret,
+		testSessions,
 		undefined,
 		undefined,
 		undefined,
 		{
 			service: orderService,
 			jwtSecret,
+			sessions: testSessions,
 		},
 	);
 
@@ -55,6 +58,7 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 		return new SignJWT({ role })
 			.setProtectedHeader({ alg: "HS256", typ: "JWT" })
 			.setSubject(String(userId))
+			.setJti(testSessions.add(userId, { admin: role === "admin" }))
 			.setIssuer("the-achievers-backend")
 			.setAudience("the-achievers-api")
 			.setIssuedAt()
