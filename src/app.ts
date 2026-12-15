@@ -4,6 +4,7 @@ import express, {
 	type Request,
 	type Response,
 } from "express";
+import helmet from "helmet";
 import { createRequireAdmin } from "./auth/requireAdmin";
 import { createRequireAuth } from "./auth/requireAuth";
 import { type CartApiService, createCartRouter } from "./cart/cartController";
@@ -72,6 +73,14 @@ export function createApp(
 	},
 ): Express {
 	const app = express();
+
+	app.disable("x-powered-by");
+	app.use(helmet());
+	// API responses can contain personal data, so they must not be cached.
+	app.use("/api", (_req, res, next) => {
+		res.set("Cache-Control", "no-store");
+		next();
+	});
 
 	app.use((req, res, next) => {
 		res.vary("Origin");

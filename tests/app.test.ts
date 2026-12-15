@@ -31,4 +31,29 @@ describe("GET /health", () => {
 		expect(response.body.status).toBe("UP");
 		expect(response.body.time).toEqual(expect.any(String));
 	});
+
+	it("sets security headers and hides the framework on API and 404 responses", async () => {
+		const app = createApp(
+			{ register: async () => ({}) as never },
+			{
+				getAll: async () => [],
+				getById: async () => null,
+				delete: async () => false,
+			},
+			{ login: async () => ({}) as never },
+			noCart,
+			testJwtSecret,
+		);
+
+		const api = await request(app).get("/api/products");
+		const notFound = await request(app).get("/does-not-exist");
+
+		for (const response of [api, notFound]) {
+			expect(response.headers["x-powered-by"]).toBeUndefined();
+			expect(response.headers["x-content-type-options"]).toBe("nosniff");
+			expect(response.headers["strict-transport-security"]).toBeDefined();
+			expect(response.headers["content-security-policy"]).toBeDefined();
+		}
+		expect(api.headers["cache-control"]).toBe("no-store");
+	});
 });
