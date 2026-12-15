@@ -57,7 +57,12 @@ export async function verifySessionToken(
 	}
 
 	const session = await sessions.findById(sessionId);
-	if (!session || session.userId !== userId) {
+	const sessionLifetimeMs = 60 * 60 * 1000;
+	if (
+		!session ||
+		session.userId !== userId ||
+		session.createdAt.getTime() + sessionLifetimeMs <= Date.now()
+	) {
 		throw new InvalidTokenError();
 	}
 	return { userId, sessionId, session };
