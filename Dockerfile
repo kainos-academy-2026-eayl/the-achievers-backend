@@ -43,7 +43,7 @@ COPY src ./src
 RUN npm run build --ignore-scripts
 
 # Stage 3: the final image, with just Node and our built app
-FROM alpine:3.24
+FROM alpine:3.25
 
 WORKDIR /app
 
