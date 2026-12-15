@@ -219,6 +219,15 @@ ADMIN_PASSWORD='a-strong-password' npx prisma db seed
 Without `ADMIN_PASSWORD`, admin seeding is skipped while product seeding still
 runs.
 
+The seeded admin cannot use admin endpoints, or change its password through
+`PATCH /api/me/password` (`403`), until an operator with database access
+activates it with a new password. Activation also signs out every existing
+session for the account:
+
+```sh
+NEW_ADMIN_PASSWORD='another-strong-password' npm run activate-admin
+```
+
 ## Running with Docker
 
 The [Dockerfile](./Dockerfile) builds the API as a multi-stage image

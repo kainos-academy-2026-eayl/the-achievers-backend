@@ -3,6 +3,7 @@ import express from "express";
 import { SignJWT } from "jose";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { activateAdmin } from "../src/adminActivation";
 import { createApp } from "../src/app";
 import { createRequireAdmin } from "../src/auth/requireAdmin";
 import { createRequireAuth } from "../src/auth/requireAuth";
@@ -132,7 +133,7 @@ describe("requireAdmin", () => {
 });
 
 describe("seeded admin", () => {
-	it("cannot reach admin pages until they change their password", async () => {
+	it("cannot reach admin pages until an operator activates the account", async () => {
 		vi.spyOn(console, "log").mockImplementation(() => {});
 		const seededPassword = "seeded-admin-password";
 		const newPassword = "a-brand-new-admin-password";
@@ -188,9 +189,7 @@ describe("seeded admin", () => {
 		const profileService = new ProfileService({
 			findById: async () => ({ ...current(), addresses: [] }),
 			update: vi.fn(),
-			updatePassword: async (_id, passwordHash) => {
-				admin = { ...current(), passwordHash, mustChangePassword: false };
-			},
+			updatePassword: vi.fn(),
 		});
 		const deleteProduct = vi.fn().mockResolvedValue(true);
 		const app = createApp(
@@ -222,26 +221,60 @@ describe("seeded admin", () => {
 		expect(blocked.body).toEqual({ error: "Password change required" });
 		expect(deleteProduct).not.toHaveBeenCalled();
 
-		await request(app)
+		// Knowing the seeded password must not be enough to lift the restriction.
+		const selfService = await request(app)
 			.patch("/api/me/password")
 			.set("Authorization", auth)
-			.send({ currentPassword: seededPassword, newPassword: seededPassword })
-			.expect(400);
-		await request(app)
-			.patch("/api/me/password")
-			.set("Authorization", auth)
-			.send({ currentPassword: "wrong-password-123", newPassword })
-			.expect(400);
-		await request(app)
-			.patch("/api/me/password")
-			.set("Authorization", auth)
-			.send({ currentPassword: seededPassword, newPassword })
-			.expect(204);
-
-		expect(await argon2.verify(current().passwordHash, newPassword)).toBe(true);
+			.send({ currentPassword: seededPassword, newPassword });
+		expect(selfService.status).toBe(403);
+		expect(selfService.body).toEqual({
+			error: "Admin account must be activated by an operator",
+		});
+		expect(await argon2.verify(current().passwordHash, seededPassword)).toBe(
+			true,
+		);
 		await request(app)
 			.delete("/api/products/cue-1")
 			.set("Authorization", auth)
+			.expect(403);
+
+		const tx = {
+			user: {
+				update: vi.fn(async ({ data }) => {
+					admin = { ...current(), ...data };
+				}),
+			},
+			session: {
+				deleteMany: vi.fn(async () => {
+					sessionUsers.clear();
+				}),
+			},
+		};
+		const operatorPrisma = {
+			user: {
+				findUnique: async () => ({ ...current(), admin: adminRow }),
+			},
+			$transaction: async (fn: (client: typeof tx) => Promise<void>) => fn(tx),
+		};
+		await expect(
+			activateAdmin(operatorPrisma as never, current().email, seededPassword),
+		).rejects.toThrow("must differ");
+		await activateAdmin(operatorPrisma as never, current().email, newPassword);
+
+		expect(await argon2.verify(current().passwordHash, newPassword)).toBe(true);
+		expect(current().mustChangePassword).toBe(false);
+		await request(app)
+			.delete("/api/products/cue-1")
+			.set("Authorization", auth)
+			.expect(401);
+
+		const relogin = await request(app)
+			.post("/api/login")
+			.send({ email: current().email, password: newPassword })
+			.expect(200);
+		await request(app)
+			.delete("/api/products/cue-1")
+			.set("Authorization", ["Bearer", relogin.body.accessToken].join(" "))
 			.expect(204);
 	});
 });
