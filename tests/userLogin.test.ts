@@ -83,6 +83,21 @@ describe("POST /api/login", () => {
 		expect((await fail(fromClient("203.0.113.2"), 32)).status).toBe(401);
 	});
 
+	it("does not charge the IP budget for attempts rejected by the email limit", async () => {
+		const app = request(createLoginApp());
+		const attempt = (email: string) =>
+			app.post("/api/login").send({ email, password: "wrong-password" });
+
+		for (let i = 0; i < 5; i++) {
+			expect((await attempt(user.email)).status).toBe(401);
+		}
+		for (let i = 0; i < 25; i++) {
+			expect((await attempt(user.email)).status).toBe(429);
+		}
+
+		expect((await attempt("other@example.com")).status).toBe(401);
+	});
+
 	it("does not count successful logins towards the lockout", async () => {
 		const app = request(createLoginApp());
 		for (let i = 0; i < 4; i++) {

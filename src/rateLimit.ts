@@ -12,7 +12,8 @@ const sweepThreshold = 10_000;
 
 // Fixed-window, in-memory limiter keyed by client IP
 // unless keyFor returns a key. State is per process.
-// With skipSuccessfulRequests, responses below 400 are not counted.
+// With skipSuccessfulRequests, responses below 400 and rejections by a later
+// rate limiter are not counted.
 export function createRateLimiter({
 	limit,
 	windowMs,
@@ -42,6 +43,7 @@ export function createRateLimiter({
 		// Rejected requests are not counted, so with skipSuccessfulRequests a
 		// burst of concurrent successes cannot leave the window stuck at the limit.
 		if (window.count >= limit) {
+			res.locals.rateLimited = true;
 			res.set("Cache-Control", "no-store");
 			res.set(
 				"Retry-After",
@@ -54,7 +56,9 @@ export function createRateLimiter({
 		window.count += 1;
 		if (skipSuccessfulRequests) {
 			res.on("finish", () => {
-				if (res.statusCode < 400) {
+				// A later limiter's rejection means the request did no work, so
+				// it should not use up this limiter's budget either.
+				if (res.statusCode < 400 || res.locals.rateLimited === true) {
 					window.count -= 1;
 				}
 			});
