@@ -437,13 +437,15 @@ jobs:
           output: trivy-frontend-image.sarif
           exit-code: "0"
 
-      # The workspace holds the frontend repo here, so pin results to this backend commit.
+      # The workspace holds the frontend repo here, and upload-sarif reads the commit from git
+      # in checkout_path before using `sha`. Point it at a non-git folder so this backend commit is used.
       - name: Upload image scan results
         if: env.RUN_TRIVY == 'true' && env.UPLOAD_SARIF == 'true'
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: trivy-frontend-image.sarif
+          sarif_file: ${{ github.workspace }}/trivy-frontend-image.sarif
           category: trivy-frontend-image
+          checkout_path: ${{ runner.temp }}
           sha: ${{ github.sha }}
           ref: ${{ github.ref }}
 
