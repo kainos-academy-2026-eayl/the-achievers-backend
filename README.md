@@ -319,6 +319,27 @@ to keep dependencies current. Dependabot alerts for vulnerable dependencies appe
 repository's **Security → Dependabot** tab once a repo admin enables them under
 **Settings → Advanced Security**.
 
+## Security scan results (Security tab)
+
+Every scan in CI uploads its results to the repository's **Security → Code scanning** tab, so all open problems
+in the latest version of `main` are listed in one place. Filter by **Tool** or use the `category` to see one scanner.
+
+| Tool | What it checks | Category |
+| --- | --- | --- |
+| Gitleaks | Secrets committed to git history | `gitleaks` |
+| Trivy | Known vulnerabilities in npm dependencies (`package-lock.json`, including dev dependencies) | `trivy-dependencies` |
+| Trivy | Insecure Terraform and Dockerfile settings | `trivy-config` |
+| Checkov | Insecure Terraform, GitHub Actions and Dockerfile settings | `checkov` |
+| Trivy | Known vulnerabilities in the backend and frontend images | `trivy-backend-image`, `trivy-frontend-image` |
+| OWASP ZAP | Missing security headers and other issues in the running API | `zap-baseline` |
+
+- **Latest `main`:** the tab shows `main` by default. Alerts close automatically when a later scan no longer finds them.
+- **Pull requests:** new alerts a PR introduces appear on the PR as annotations and in a **Code scanning results** check.
+  Trivy scans only run on PRs with the `trivycheck` label, so other PRs report those configurations as missing.
+- **False positives:** dismiss the alert in the Security tab with a reason so it stays hidden.
+- ZAP findings are about URLs rather than files, so their location is the URL path (for example `api/products`).
+- Fork PRs can't upload results to the Security tab.
+
 ## Security scanning (OWASP ZAP)
 
 Every PR and push to `main` runs a **ZAP baseline scan** (the `ZAP baseline scan (report only)` job in CI).
@@ -328,6 +349,7 @@ issues such as missing security headers, cookie flags and information disclosure
 The scan is **report-only**: findings never fail the build or block a deploy.
 
 **Where to find the results**
+- **All findings:** the **Security → Code scanning** tab (filter by the `zap-baseline` category).
 - **Quick view:** open the workflow run in the Actions tab and select the ZAP job; the findings table is in the job summary.
 - **Full report:** download the `zap-report` artifact from the run and open `report_html.html` in a browser.
 
