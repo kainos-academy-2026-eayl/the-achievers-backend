@@ -26,6 +26,7 @@ model User {
   addresses    UserAddresses[]
   admin        Admin?
   orders       Order[]
+  payments     StripePayment[]
   reviews      Review[]
   sessions     Session[]
 }
@@ -58,6 +59,7 @@ model Product {
   stock       Int        @default(0)
   cartItems   CartItem[]
   orderItems  OrderItem[]
+  reservations StripePaymentItem[]
   reviews     Review[]
 }
 
@@ -96,6 +98,7 @@ model Order {
   reference     String      @unique
   userId        Int
   status        String      @default("placed")
+  paymentMethod String      @default("credit")
   subtotalPence Int
   shippingPence Int
   totalPence    Int
@@ -111,6 +114,42 @@ model Order {
 
   @@index([userId, createdAt])
   @@index([createdAt])
+}
+
+// A completed payment uses the same UUID for its order.
+model StripePayment {
+  id            String   @id @db.Uuid
+  userId        Int
+  user          User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  cartId        String   @db.Uuid
+  sessionId     String?  @unique
+  status        String   @default("pending")
+  expiresAt     DateTime
+  subtotalPence Int
+  shippingPence Int
+  totalPence    Int
+  addressLine1  String
+  addressLine2  String?
+  city          String
+  postcode      String
+  items         StripePaymentItem[]
+
+  @@index([status, expiresAt])
+  @@index([userId])
+}
+
+model StripePaymentItem {
+  id             Int           @id @default(autoincrement())
+  paymentId      String        @db.Uuid
+  payment        StripePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  productId      String?
+  product        Product?      @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productName    String
+  unitPricePence Int
+  quantity       Int
+
+  @@index([paymentId])
+  @@index([productId])
 }
 
 model OrderItem {

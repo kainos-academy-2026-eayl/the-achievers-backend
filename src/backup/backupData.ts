@@ -1,9 +1,13 @@
 import type {
 	Admin,
+	Cart,
+	CartItem,
 	Order,
 	OrderItem,
 	Product,
 	Review,
+	StripePayment,
+	StripePaymentItem,
 	User,
 	UserAddresses,
 } from "../generated/prisma/client";
@@ -13,9 +17,13 @@ export interface BackupData {
 	admins: Admin[];
 	userAddresses: UserAddresses[];
 	products: Product[];
+	carts: Cart[];
+	cartItems: CartItem[];
 	orders: Order[];
 	orderItems: OrderItem[];
 	reviews: Review[];
+	stripePayments: StripePayment[];
+	stripePaymentItems: StripePaymentItem[];
 }
 
 type FieldType =
@@ -63,11 +71,14 @@ const tableFields = {
 		reviewCount: "int",
 		stock: "int",
 	},
+	carts: { id: "string" },
+	cartItems: { cartId: "string", productId: "string", quantity: "int" },
 	orders: {
 		id: "string",
 		reference: "string",
 		userId: "int",
 		status: "string",
+		paymentMethod: "string",
 		subtotalPence: "int",
 		shippingPence: "int",
 		totalPence: "int",
@@ -94,6 +105,29 @@ const tableFields = {
 		comment: "string?",
 		createdAt: "date",
 		updatedAt: "date",
+	},
+	stripePayments: {
+		id: "string",
+		userId: "int",
+		cartId: "string",
+		sessionId: "string?",
+		status: "string",
+		expiresAt: "date",
+		subtotalPence: "int",
+		shippingPence: "int",
+		totalPence: "int",
+		addressLine1: "string",
+		addressLine2: "string?",
+		city: "string",
+		postcode: "string",
+	},
+	stripePaymentItems: {
+		id: "int",
+		paymentId: "string",
+		productId: "string?",
+		productName: "string",
+		unitPricePence: "int",
+		quantity: "int",
 	},
 } as const satisfies {
 	[Table in keyof BackupData]: Record<
@@ -150,13 +184,26 @@ function parseRow(
 // a backup never reach the database.
 export function parseBackupData(value: unknown): BackupData | null {
 	if (typeof value !== "object" || value === null) return null;
+	const input = value as Record<string, unknown>;
+	const newTables = [
+		"carts",
+		"cartItems",
+		"stripePayments",
+		"stripePaymentItems",
+	];
+	const legacy = newTables.every((table) => !(table in input));
 	const data: Record<string, unknown[]> = {};
 	for (const [table, fields] of Object.entries(tableFields)) {
-		const rows = (value as Record<string, unknown>)[table];
+		const rows = legacy && newTables.includes(table) ? [] : input[table];
 		if (!Array.isArray(rows)) return null;
 		const parsedRows = [];
 		for (const row of rows) {
-			const parsed = parseRow(row, fields);
+			const parsed = parseRow(
+				legacy && table === "orders" && typeof row === "object" && row !== null
+					? { paymentMethod: "credit", ...row }
+					: row,
+				fields,
+			);
 			if (parsed === null) return null;
 			parsedRows.push(parsed);
 		}

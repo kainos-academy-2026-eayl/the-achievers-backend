@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { SignJWT } from "jose";
+import Stripe from "stripe";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
@@ -7,6 +8,8 @@ import { PrismaCartRepository } from "../src/cart/cartRepository";
 import { CartService } from "../src/cart/cartService";
 import { PrismaOrderRepository } from "../src/orders/orderRepository";
 import { OrderService } from "../src/orders/orderService";
+import { PaymentRepository } from "../src/payments/paymentRepository";
+import { PaymentService } from "../src/payments/paymentService";
 import { createPrismaClient } from "../src/prismaClient";
 import { PrismaProductRepository } from "../src/products/productRepository";
 import { ProductService } from "../src/products/productService";
@@ -34,6 +37,25 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 	const prisma = createPrismaClient();
 	const productRepository = new PrismaProductRepository(prisma);
 	const orderService = new OrderService(new PrismaOrderRepository(prisma));
+	const stripe = new Stripe("sk_test_fixture");
+	const signingSecret = "whsec_fixture";
+	const paymentRepository = new PaymentRepository(prisma);
+	const payments = new PaymentService(
+		paymentRepository,
+		stripe,
+		signingSecret,
+		"http://localhost:4173",
+	);
+	const sessions = stripe.checkout.sessions;
+	vi.spyOn(sessions, "create").mockRejectedValue(
+		new Error("Unexpected session creation"),
+	);
+	vi.spyOn(sessions, "expire").mockRejectedValue(
+		new Error("Unexpected session expiry"),
+	);
+	vi.spyOn(sessions, "retrieve").mockRejectedValue(
+		new Error("Unexpected session retrieval"),
+	);
 	const app = createApp(
 		noRegistration,
 		new ProductService(productRepository),
@@ -46,6 +68,7 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 		undefined,
 		{
 			service: orderService,
+			payments,
 			jwtSecret,
 			sessions: testSessions,
 		},
@@ -132,6 +155,9 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 	});
 
 	afterAll(async () => {
+		await prisma.stripePayment.deleteMany({
+			where: { userId: { in: userIds } },
+		});
 		await prisma.order.deleteMany({ where: { userId: { in: userIds } } });
 		await prisma.user.deleteMany({ where: { id: { in: userIds } } });
 		await prisma.cart.deleteMany({ where: { id: { in: cartIds } } });
@@ -169,6 +195,7 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 			id: expect.any(String),
 			reference: expect.stringMatching(/^ORD-[A-Z2-9]{8}$/),
 			status: "placed",
+			paymentMethod: "credit",
 			items: [
 				{
 					productId: productIds.chalk,
@@ -379,6 +406,181 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 			},
 		});
 		expect(badPage.status).toBe(400);
+	});
+
+	describe("Stripe Checkout", () => {
+		const path = "/api/payments/stripe";
+		async function start() {
+			const customer = await createUser();
+			await prisma.user.update({
+				where: { id: customer.id },
+				data: { creditBalancePence: 0 },
+			});
+			const cartId = await cartWith({ [productIds.chalk]: 2 });
+			const stock = await stockOf(productIds.chalk);
+			const sessionId = `cs_test_${randomUUID()}`;
+			const create = vi.mocked(sessions.create, { partial: true });
+			create.mockResolvedValueOnce({
+				id: sessionId,
+				url: "https://checkout.stripe.com/c/pay/test",
+				expires_at: Math.ceil(Date.now() / 1000) + 1805,
+			});
+			await request(app)
+				.post(`${path}/checkout`)
+				.set("Authorization", customer.auth)
+				.set("X-Cart-Id", cartId)
+				.send({ shippingAddress })
+				.expect(201);
+			const payment = await prisma.stripePayment.findUniqueOrThrow({
+				where: { sessionId },
+			});
+			expect(create).toHaveBeenLastCalledWith(
+				expect.objectContaining({
+					allowed_payment_method_types: ["card"],
+					client_reference_id: payment.id,
+					line_items: [
+						expect.objectContaining({
+							price_data: expect.objectContaining({
+								unit_amount: 999,
+								currency: "gbp",
+							}),
+						}),
+					],
+				}),
+				{ idempotencyKey: payment.id },
+			);
+			expect(await stockOf(productIds.chalk)).toBe(stock - 2);
+			const session = {
+				id: sessionId,
+				client_reference_id: payment.id,
+				mode: "payment",
+				livemode: false,
+				currency: "gbp",
+				amount_total: 999,
+			} as const;
+			return { customer, cartId, stock, session, id: payment.id };
+		}
+
+		function completed(session: object) {
+			const payload = JSON.stringify({
+				type: "checkout.session.completed",
+				data: {
+					object: { ...session, status: "complete", payment_status: "paid" },
+				},
+			});
+			const signature = stripe.webhooks.generateTestHeaderString({
+				payload,
+				secret: signingSecret,
+			});
+			return request(app)
+				.post(`${path}/webhook`)
+				.type("json")
+				.set("stripe-signature", signature)
+				.send(payload);
+		}
+
+		it("places one paid order on concurrent signed callbacks without spending credit or stock twice", async () => {
+			const { customer, cartId, stock, session, id } = await start();
+			await checkout(customer.auth, cartId).expect(409);
+			await request(app).post(`${path}/webhook`).send({}).expect(400);
+			await request(app)
+				.get(`${path}/status/${id}`)
+				.set("Authorization", (await createUser()).auth)
+				.expect(404);
+			expect(await prisma.order.findUnique({ where: { id } })).toBeNull();
+			await Promise.all([
+				completed(session).expect(200),
+				completed(session).expect(200),
+			]);
+			await request(app)
+				.get(`${path}/status/${id}`)
+				.set("Authorization", customer.auth)
+				.expect(200, { status: "paid" });
+			expect(await prisma.order.findUnique({ where: { id } })).toMatchObject({
+				paymentMethod: "stripe",
+				totalPence: 999,
+			});
+			expect(await prisma.cartItem.count({ where: { cartId } })).toBe(0);
+			expect(await stockOf(productIds.chalk)).toBe(stock - 2);
+			expect(
+				(await prisma.user.findUniqueOrThrow({ where: { id: customer.id } }))
+					.creditBalancePence,
+			).toBe(0);
+		});
+
+		it("confirms a paid return before the webhook and ignores the later duplicate", async () => {
+			const { customer, session, id, stock } = await start();
+			vi.mocked(sessions.retrieve, { partial: true }).mockResolvedValueOnce({
+				...session,
+				status: "complete",
+				payment_status: "paid",
+			});
+			await request(app)
+				.get(`${path}/status/${id}`)
+				.set("Authorization", customer.auth)
+				.expect(200, { status: "paid" });
+			await completed(session).expect(200);
+			expect(await prisma.order.count({ where: { userId: customer.id } })).toBe(
+				1,
+			);
+			expect(await stockOf(productIds.chalk)).toBe(stock - 2);
+		});
+
+		it("keeps an open Stripe session pending when the customer returns", async () => {
+			const { customer, session, id } = await start();
+			vi.mocked(sessions.retrieve, { partial: true }).mockResolvedValueOnce({
+				...session,
+				status: "open",
+				payment_status: "unpaid",
+			});
+			await request(app)
+				.get(`${path}/status/${id}`)
+				.set("Authorization", customer.auth)
+				.expect(200, { status: "pending" });
+			expect(await prisma.order.count({ where: { userId: customer.id } })).toBe(
+				0,
+			);
+		});
+
+		it("cancels once after Stripe confirms expiration and preserves cart contents", async () => {
+			const { customer, cartId, stock, session, id } = await start();
+			vi.mocked(sessions.expire, { partial: true }).mockResolvedValueOnce({
+				...session,
+				status: "expired",
+				payment_status: "unpaid",
+			});
+			for (let i = 0; i < 2; i++) {
+				await request(app)
+					.post(`${path}/cancel/${id}`)
+					.set("Authorization", customer.auth)
+					.expect(200, { status: "cancelled" });
+			}
+			expect(await stockOf(productIds.chalk)).toBe(stock);
+			expect(await prisma.cartItem.count({ where: { cartId } })).toBe(1);
+		});
+
+		it("checks Stripe before releasing overdue stock if the webhook did not arrive", async () => {
+			const { session, id, stock } = await start();
+			await prisma.stripePayment.update({
+				where: { id },
+				data: { expiresAt: new Date(0) },
+			});
+			vi.mocked(sessions.retrieve, { partial: true }).mockResolvedValueOnce({
+				...session,
+				status: "expired",
+				payment_status: "unpaid",
+			});
+			const overdue = await paymentRepository.overdue();
+			expect(overdue.some((payment) => payment.id === id)).toBe(true);
+			vi.spyOn(paymentRepository, "overdue").mockResolvedValueOnce(
+				overdue.filter((payment) => payment.id === id),
+			);
+			await payments.recover();
+			expect(await stockOf(productIds.chalk)).toBe(stock);
+			expect(
+				await prisma.stripePayment.findUnique({ where: { id } }),
+			).toMatchObject({ status: "expired" });
+		});
 	});
 
 	it("persists delivered status for orders at least 5 minutes old", async () => {

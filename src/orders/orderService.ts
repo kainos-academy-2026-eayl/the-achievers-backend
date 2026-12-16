@@ -12,7 +12,7 @@ const MAX_DB_INT = 2_147_483_647n;
 const DELIVERY_DELAY_MS = 5 * 60 * 1000;
 const REFERENCE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-function generateReference(): string {
+export function generateReference(): string {
 	// 32-symbol alphabet, so masking each byte to 5 bits is unbiased.
 	const chars = Array.from(
 		randomBytes(8),
@@ -21,57 +21,69 @@ function generateReference(): string {
 	return `ORD-${chars.join("")}`;
 }
 
+export async function reserveCart(
+	repository: OrderRepository,
+	userId: number,
+	cartId: string,
+	address: AddressDto,
+) {
+	await repository.lockCart(cartId);
+	const items = await repository.findCartItems(cartId);
+	if (items.length === 0) {
+		throw new OrderError("Cart is empty", 400);
+	}
+
+	let subtotalPence = 0n;
+	for (const { product, quantity } of items) {
+		if (product.pricePence === null || product.pricePence < 0) {
+			throw new OrderError(`${product.name} is not available to buy`, 409);
+		}
+		subtotalPence += BigInt(product.pricePence) * BigInt(quantity);
+	}
+	const shippingPence = calculateShippingCostPence(subtotalPence, false);
+	const totalPence = subtotalPence + BigInt(shippingPence);
+	if (totalPence > MAX_DB_INT) {
+		throw new OrderError("Order total is too large", 409);
+	}
+
+	for (const { product, quantity } of items) {
+		if (!(await repository.deductStock(product.id, quantity))) {
+			throw new OrderError(`Not enough stock for ${product.name}`, 409);
+		}
+	}
+
+	return {
+		id: randomUUID(),
+		userId,
+		subtotalPence: Number(subtotalPence),
+		shippingPence,
+		totalPence: Number(totalPence),
+		addressLine1: address.addressLine1,
+		addressLine2: address.addressLine2,
+		city: address.city,
+		postcode: address.postcode,
+		items: items.map(({ product, quantity }) => ({
+			productId: product.id,
+			productName: product.name,
+			unitPricePence: product.pricePence as number,
+			quantity,
+		})),
+	};
+}
+
 export class OrderService {
 	constructor(private readonly orderRepository: OrderRepository) {}
 
 	async checkout(userId: number, cartId: string, address: AddressDto) {
 		const order = await this.orderRepository.transaction(async (repository) => {
-			await repository.lockCart(cartId);
-			const items = await repository.findCartItems(cartId);
-			if (items.length === 0) {
-				throw new OrderError("Cart is empty", 400);
-			}
-
-			let subtotalPence = 0n;
-			for (const { product, quantity } of items) {
-				if (product.pricePence === null || product.pricePence < 0) {
-					throw new OrderError(`${product.name} is not available to buy`, 409);
-				}
-				subtotalPence += BigInt(product.pricePence) * BigInt(quantity);
-			}
-			const shippingPence = calculateShippingCostPence(subtotalPence, false);
-			const totalPence = subtotalPence + BigInt(shippingPence);
-			if (totalPence > MAX_DB_INT) {
-				throw new OrderError("Order total is too large", 409);
-			}
-
-			for (const { product, quantity } of items) {
-				if (!(await repository.deductStock(product.id, quantity))) {
-					throw new OrderError(`Not enough stock for ${product.name}`, 409);
-				}
-			}
-
-			if (!(await repository.deductCredit(userId, Number(totalPence)))) {
+			const snapshot = await reserveCart(repository, userId, cartId, address);
+			if (!(await repository.deductCredit(userId, snapshot.totalPence))) {
 				throw new OrderError("Not enough account credit", 409);
 			}
-
 			const created = await repository.create({
-				id: randomUUID(),
+				...snapshot,
+				paymentMethod: "credit",
 				reference: generateReference(),
-				userId,
-				subtotalPence: Number(subtotalPence),
-				shippingPence,
-				totalPence: Number(totalPence),
-				addressLine1: address.addressLine1,
-				addressLine2: address.addressLine2,
-				city: address.city,
-				postcode: address.postcode,
-				items: items.map(({ product, quantity }) => ({
-					productId: product.id,
-					productName: product.name,
-					unitPricePence: product.pricePence as number,
-					quantity,
-				})),
 			});
 			await repository.clearCart(cartId);
 			return created;

@@ -9,6 +9,8 @@ import { bootstrapDatabase } from "./databaseStartup";
 import { PrismaOrderRepository } from "./orders/orderRepository";
 import { OrderService } from "./orders/orderService";
 import { startOrderStatusWorker } from "./orders/orderStatusWorker";
+import { PaymentRepository } from "./payments/paymentRepository";
+import { configurePayments } from "./payments/paymentService";
 import { createPrismaClient } from "./prismaClient";
 import { PrismaProductRepository } from "./products/productRepository";
 import { ProductService } from "./products/productService";
@@ -56,6 +58,7 @@ const cartService = new CartService(
 	productRepository,
 );
 const orderService = new OrderService(new PrismaOrderRepository(prisma));
+const payments = configurePayments(new PaymentRepository(prisma));
 const app = createApp(
 	userService,
 	productService,
@@ -76,6 +79,7 @@ const app = createApp(
 	},
 	{
 		service: orderService,
+		payments,
 		jwtSecret: process.env.JWT_SECRET,
 		sessions: sessionRepository,
 	},
@@ -95,6 +99,20 @@ const app = createApp(
 	},
 );
 const stopOrderStatusWorker = startOrderStatusWorker(orderService);
+let recovering = false;
+const recovery =
+	payments &&
+	setInterval(async () => {
+		if (recovering) return;
+		recovering = true;
+		try {
+			await payments.recover();
+		} catch {
+			console.error("Failed to check outstanding Stripe payments");
+		} finally {
+			recovering = false;
+		}
+	}, 60_000);
 
 // Keep everything below this comment at the bottom of the file
 const server = app.listen(PORT, HOST, () => {
@@ -104,6 +122,7 @@ const server = app.listen(PORT, HOST, () => {
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
 	process.on(signal, () => {
 		stopOrderStatusWorker();
+		clearInterval(recovery);
 		server.close(() => {
 			void prisma
 				.$disconnect()

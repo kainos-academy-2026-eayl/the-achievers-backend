@@ -3,6 +3,26 @@ import { CartError } from "../errors/cartError";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import type { CartItemWithProduct } from "../model/cartItemWithProduct";
 
+export async function lockAvailableCart(
+	prisma: Prisma.TransactionClient,
+	cartId: string,
+) {
+	await prisma.$queryRaw`
+		SELECT 1 FROM "Cart" WHERE "id" = ${cartId}::uuid FOR UPDATE
+	`;
+	if (
+		await prisma.stripePayment.findFirst({
+			where: { cartId, status: "pending" },
+			select: { id: true },
+		})
+	) {
+		throw new CartError(
+			"Finish or cancel your card payment before changing this cart.",
+			409,
+		);
+	}
+}
+
 export interface CartRepository {
 	transaction<T>(work: (repository: CartRepository) => Promise<T>): Promise<T>;
 	lockCart(cartId: string): Promise<void>;
@@ -41,9 +61,7 @@ export class PrismaCartRepository implements CartRepository {
 			VALUES (${cartId}::uuid)
 			ON CONFLICT ("id") DO NOTHING
 		`;
-		await this.prisma.$queryRaw`
-			SELECT 1 FROM "Cart" WHERE "id" = ${cartId}::uuid FOR UPDATE
-		`;
+		await lockAvailableCart(this.prisma, cartId);
 	}
 
 	async add(

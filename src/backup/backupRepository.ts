@@ -50,6 +50,7 @@ const SEQUENCES = [
 	["UserAddresses", "addressId"],
 	["OrderItem", "id"],
 	["Review", "id"],
+	["StripePaymentItem", "id"],
 ] as const;
 
 export class PrismaBackupRepository implements BackupRepository {
@@ -65,9 +66,19 @@ export class PrismaBackupRepository implements BackupRepository {
 					orderBy: { addressId: "asc" },
 				}),
 				products: await tx.product.findMany({ orderBy: { id: "asc" } }),
+				carts: await tx.cart.findMany({ orderBy: { id: "asc" } }),
+				cartItems: await tx.cartItem.findMany({
+					orderBy: [{ cartId: "asc" }, { productId: "asc" }],
+				}),
 				orders: await tx.order.findMany({ orderBy: { id: "asc" } }),
 				orderItems: await tx.orderItem.findMany({ orderBy: { id: "asc" } }),
 				reviews: await tx.review.findMany({ orderBy: { id: "asc" } }),
+				stripePayments: await tx.stripePayment.findMany({
+					orderBy: { id: "asc" },
+				}),
+				stripePaymentItems: await tx.stripePaymentItem.findMany({
+					orderBy: { id: "asc" },
+				}),
 			}),
 			{ isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
 		);
@@ -82,15 +93,17 @@ export class PrismaBackupRepository implements BackupRepository {
 				// Blocks other writes until commit, so live data cannot appear between
 				// the freshness check and the restore.
 				await tx.$executeRawUnsafe(
-					'LOCK TABLE "User", "Admin", "UserAddresses", "Product", "Order", "OrderItem", "Review" IN EXCLUSIVE MODE',
+					'LOCK TABLE "User", "Admin", "UserAddresses", "Product", "Cart", "CartItem", "Order", "OrderItem", "Review", "StripePayment", "StripePaymentItem" IN EXCLUSIVE MODE',
 				);
 				const liveRows =
 					(await tx.user.count({
 						where: { email: { not: seeded.adminEmail } },
 					})) +
 					(await tx.userAddresses.count()) +
+					(await tx.cart.count()) +
 					(await tx.order.count()) +
-					(await tx.review.count());
+					(await tx.review.count()) +
+					(await tx.stripePayment.count());
 				if (
 					liveRows > 0 ||
 					!catalogueMatchesSeed(await tx.product.findMany(), seeded.products)
@@ -110,9 +123,15 @@ export class PrismaBackupRepository implements BackupRepository {
 				await tx.admin.createMany({ data: data.admins });
 				await tx.userAddresses.createMany({ data: data.userAddresses });
 				await tx.product.createMany({ data: data.products });
+				await tx.cart.createMany({ data: data.carts });
+				await tx.cartItem.createMany({ data: data.cartItems });
 				await tx.order.createMany({ data: data.orders });
 				await tx.orderItem.createMany({ data: data.orderItems });
 				await tx.review.createMany({ data: data.reviews });
+				await tx.stripePayment.createMany({ data: data.stripePayments });
+				await tx.stripePaymentItem.createMany({
+					data: data.stripePaymentItems,
+				});
 
 				for (const [table, column] of SEQUENCES) {
 					await tx.$queryRawUnsafe(

@@ -11,6 +11,7 @@ import { parseBackupData } from "../src/backup/backupData";
 import { PrismaBackupRepository } from "../src/backup/backupRepository";
 import { BackupService } from "../src/backup/backupService";
 import { PrismaClient } from "../src/generated/prisma/client";
+import { PaymentRepository } from "../src/payments/paymentRepository";
 import { seedDatabase, seededAdminEmail, seededProducts } from "../src/seed";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { noCart, testJwtSecret, testSessions } from "./helpers";
@@ -103,9 +104,13 @@ describe("backup API access", () => {
 			admins: [],
 			userAddresses: [],
 			products: [],
+			carts: [],
+			cartItems: [],
 			orders: [],
 			orderItems: [],
 			reviews: [],
+			stripePayments: [],
+			stripePaymentItems: [],
 		};
 		const restoreIntoFreshDatabase = vi.fn();
 		const app = appWith(
@@ -131,6 +136,44 @@ describe("backup API access", () => {
 });
 
 describe("backup data", () => {
+	it("accepts legacy orders and rejects incomplete new backup formats", () => {
+		const order = {
+			id: "order",
+			reference: "ref",
+			userId: 1,
+			status: "placed",
+			subtotalPence: 100,
+			shippingPence: 0,
+			totalPence: 100,
+			addressLine1: "1 Street",
+			addressLine2: null,
+			city: "Belfast",
+			postcode: "BT1",
+			createdAt: new Date().toISOString(),
+		};
+		const data = {
+			users: [],
+			admins: [],
+			userAddresses: [],
+			products: [],
+			orders: [order],
+			orderItems: [],
+			reviews: [],
+		};
+		expect(parseBackupData(data)?.orders[0]?.paymentMethod).toBe("credit");
+		expect(parseBackupData({ ...data, carts: [] })).toBeNull();
+		expect(
+			parseBackupData({
+				...data,
+				orders: [{ ...order, paymentMethod: "stripe" }],
+				carts: [],
+				cartItems: [],
+				stripePayments: [],
+				stripePaymentItems: [],
+			})?.orders[0]?.paymentMethod,
+		).toBe("stripe");
+	});
+
 	it("preserves and validates the password-change requirement", () => {
 		const user = {
 			id: 1,
@@ -233,6 +276,7 @@ describeWithDatabase("backup and restore with PostgreSQL", () => {
 				reference: "ORD-BACKUP-1",
 				userId: user.id,
 				status: "shipped",
+				paymentMethod: "stripe",
 				subtotalPence: 2_998,
 				shippingPence: 0,
 				totalPence: 2_998,
@@ -264,6 +308,37 @@ describeWithDatabase("backup and restore with PostgreSQL", () => {
 				orderId,
 				rating: 5,
 				comment: "Great",
+			},
+		});
+		const cartId = randomUUID();
+		await prisma.cart.create({
+			data: {
+				id: cartId,
+				items: { create: { productId: "admin-added-product", quantity: 1 } },
+			},
+		});
+		await prisma.stripePayment.create({
+			data: {
+				id: randomUUID(),
+				userId: user.id,
+				cartId,
+				sessionId: "test-session",
+				status: "pending",
+				expiresAt: new Date("2030-01-01T00:00:00.000Z"),
+				subtotalPence: 999,
+				shippingPence: 0,
+				totalPence: 999,
+				addressLine1: "1 Cue St",
+				city: "Belfast",
+				postcode: "BT1 1AA",
+				items: {
+					create: {
+						productId: "admin-added-product",
+						productName: "Admin Added",
+						unitPricePence: 999,
+						quantity: 1,
+					},
+				},
 			},
 		});
 	}
@@ -336,6 +411,17 @@ describeWithDatabase("backup and restore with PostgreSQL", () => {
 			restored: { users: 2, products: 15, orders: 1, reviews: 1 },
 		});
 		expect(await repository.exportData()).toEqual(before);
+
+		const payment = before.stripePayments[0];
+		expect(payment).toBeDefined();
+		if (!payment) throw new Error("Missing payment fixture");
+		const payments = new PaymentRepository(prisma);
+		await payments.finish(payment.id, payment.sessionId, "paid");
+		await payments.finish(payment.id, payment.sessionId, "paid");
+		expect(await prisma.order.count({ where: { id: payment.id } })).toBe(1);
+		expect(
+			await prisma.cartItem.count({ where: { cartId: payment.cartId } }),
+		).toBe(0);
 
 		// Sequences continue after restored ids, so new rows don't collide.
 		await prisma.user.create({

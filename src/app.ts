@@ -24,6 +24,8 @@ import {
 	createProductUpdateRouter,
 } from "./products/productController";
 import type { ProductService } from "./products/productService";
+import { createPaymentRouter, webhook } from "./payments/paymentController";
+import type { PaymentService } from "./payments/paymentService";
 import { createProfileRouter } from "./profile/profileController";
 import type { ProfileService } from "./profile/profileService";
 import { createRateLimiter } from "./rateLimit";
@@ -82,6 +84,7 @@ export function createApp(
 	},
 	orders?: {
 		service: OrderApiService;
+		payments?: PaymentService | undefined;
 		jwtSecret: string;
 		sessions: SessionRepository;
 	},
@@ -131,6 +134,14 @@ export function createApp(
 		}
 		next();
 	});
+
+	if (orders?.payments) {
+		app.post(
+			"/api/payments/stripe/webhook",
+			express.raw({ type: "application/json" }),
+			webhook(orders.payments),
+		);
+	}
 
 	if (backup) {
 		app.use(
@@ -206,6 +217,13 @@ export function createApp(
 		);
 	}
 	if (orders) {
+		app.use(
+			"/api/payments/stripe",
+			createPaymentRouter(
+				orders.payments,
+				createRequireAuth(orders.jwtSecret, orders.sessions),
+			),
+		);
 		app.use(
 			"/api/orders",
 			createOrdersRouter(

@@ -25,7 +25,7 @@ function noStore(_req: Request, res: Response, next: NextFunction) {
 	next();
 }
 
-function handleOrderErrors(
+export function handleOrderErrors(
 	error: unknown,
 	_req: Request,
 	res: Response,
