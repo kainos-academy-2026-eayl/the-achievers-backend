@@ -21,11 +21,16 @@ env:
   TF_ENVIRONMENT: dev
   # Trivy scans always run on main, but on PRs only when the "trivycheck" label is attached.
   RUN_TRIVY: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'trivycheck') }}
+  # Scan results go to the Security > Code scanning tab. Fork PRs can't write there, so they skip the upload.
+  UPLOAD_SARIF: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
 jobs:
   secret-scan:
     name: Scan for secrets
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Download repository history
         uses: actions/checkout@v4
@@ -34,12 +39,24 @@ jobs:
 
       - name: Run Gitleaks
         # Scan commits after the existing main history, without hiding new findings.
-        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --verbose --no-banner --log-opts="5d9ab8bd370bd4eb03c4a4cceae3494e6346429b..HEAD"
+        run: |
+          mkdir -p scan-results
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -v "$GITHUB_WORKSPACE/scan-results:/out" -w /repo ghcr.io/gitleaks/gitleaks:v8.30.1 git --redact --verbose --no-banner --report-format sarif --report-path /out/gitleaks.sarif --log-opts="5d9ab8bd370bd4eb03c4a4cceae3494e6346429b..HEAD"
+
+      - name: Upload Gitleaks results
+        if: ${{ !cancelled() && env.UPLOAD_SARIF == 'true' && hashFiles('scan-results/gitleaks.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: scan-results/gitleaks.sarif
+          category: gitleaks
 
   checks:
     name: Build, lint and test
     runs-on: ubuntu-latest
     needs: secret-scan
+    permissions:
+      contents: read
+      security-events: write
 
     services:
       postgres:
@@ -63,6 +80,25 @@ jobs:
     steps:
       - name: Download repository
         uses: actions/checkout@v4
+
+      # Runs before npm ci so it reads package-lock.json, which includes dev dependencies.
+      - name: Scan npm dependencies
+        if: env.RUN_TRIVY == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: sarif
+          output: trivy-dependencies.sarif
+          exit-code: "0"
+
+      - name: Upload dependency scan results
+        if: env.RUN_TRIVY == 'true' && env.UPLOAD_SARIF == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-dependencies.sarif
+          category: trivy-dependencies
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -99,6 +135,7 @@ jobs:
       contents: read
       id-token: write
       pull-requests: write
+      security-events: write
 
     concurrency:
       group: terraform-dev
@@ -128,14 +165,23 @@ jobs:
         run: terraform fmt -check -recursive
 
       # Report-only for now: lists insecure Terraform settings without failing the build.
+      # Scans from the repo root so result paths match files in the Security tab.
       - name: Scan Terraform config
         if: env.RUN_TRIVY == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
-          scan-ref: my-infrastructure
-          severity: HIGH,CRITICAL
+          scan-ref: .
+          format: sarif
+          output: trivy-config.sarif
           exit-code: "0"
+
+      - name: Upload Terraform config scan results
+        if: env.RUN_TRIVY == 'true' && env.UPLOAD_SARIF == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
 
       # Report-only, like the Trivy scan above: prints findings without failing the build.
       # CKV_DOCKER_2 (HEALTHCHECK) is skipped because Azure handles health probes.
@@ -149,7 +195,16 @@ jobs:
             --skip-path node_modules \
             --skip-path dist \
             --soft-fail \
-            --compact --quiet
+            --compact --quiet \
+            --output cli --output sarif \
+            --output-file-path console,checkov.sarif
+
+      - name: Upload Checkov results
+        if: ${{ !cancelled() && env.UPLOAD_SARIF == 'true' && hashFiles('checkov.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: checkov.sarif
+          category: checkov
 
       - name: Init (validation only)
         run: terraform init -input=false -backend=false
@@ -222,6 +277,9 @@ jobs:
     name: Build backend image
     runs-on: ubuntu-latest
     needs: checks
+    permissions:
+      contents: read
+      security-events: write
 
     steps:
       - name: Checkout code
@@ -236,9 +294,17 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: the-achievers-backend:${{ github.sha }}
-          severity: HIGH,CRITICAL
           ignore-unfixed: true
+          format: sarif
+          output: trivy-backend-image.sarif
           exit-code: "0"
+
+      - name: Upload image scan results
+        if: env.RUN_TRIVY == 'true' && env.UPLOAD_SARIF == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-backend-image.sarif
+          category: trivy-backend-image
 
       - name: Save image to a file
         run: docker save the-achievers-backend:${{ github.sha }} -o backend-image.tar
@@ -254,6 +320,9 @@ jobs:
     name: ZAP baseline scan (report only)
     runs-on: ubuntu-latest
     needs: build-backend-image
+    permissions:
+      contents: read
+      security-events: write
 
     services:
       postgres:
@@ -317,6 +386,18 @@ jobs:
           else
             echo "ZAP report was not generated." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # ZAP has no SARIF output, so convert its JSON report for the Security tab.
+      - name: Convert ZAP report to SARIF
+        if: ${{ !cancelled() && env.UPLOAD_SARIF == 'true' && hashFiles('report_json.json') != '' }}
+        run: node .github/scripts/zap-to-sarif.mjs report_json.json zap.sarif
+
+      - name: Upload ZAP results
+        if: ${{ !cancelled() && env.UPLOAD_SARIF == 'true' && hashFiles('zap.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: zap.sarif
+          category: zap-baseline
           
   build-frontend-image:
     name: Build frontend image
@@ -324,6 +405,9 @@ jobs:
     needs: checks
     # Fork PRs don't get FRONTEND_REPO_TOKEN, and github.token can't read the frontend repo.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      security-events: write
     outputs:
       sha: ${{ steps.sha.outputs.sha }}
 
@@ -348,9 +432,20 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: the-achievers-frontend:${{ steps.sha.outputs.sha }}
-          severity: HIGH,CRITICAL
           ignore-unfixed: true
+          format: sarif
+          output: trivy-frontend-image.sarif
           exit-code: "0"
+
+      # The workspace holds the frontend repo here, so pin results to this backend commit.
+      - name: Upload image scan results
+        if: env.RUN_TRIVY == 'true' && env.UPLOAD_SARIF == 'true'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-frontend-image.sarif
+          category: trivy-frontend-image
+          sha: ${{ github.sha }}
+          ref: ${{ github.ref }}
 
       - name: Save image to a file
         run: docker save the-achievers-frontend:${{ steps.sha.outputs.sha }} -o frontend-image.tar
