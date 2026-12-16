@@ -7,7 +7,7 @@ import { parseCreateProductDto } from "../src/dtos/createProductDto";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaProductRepository } from "../src/products/productRepository";
 import { ProductService } from "../src/products/productService";
-import { noCart } from "./helpers";
+import { noCart, testSessions } from "./helpers";
 
 const secret = "test-only-product-creation-signing-secret";
 const input = {
@@ -39,6 +39,9 @@ async function token(
 	return new SignJWT({ role: options.role ?? "admin" })
 		.setProtectedHeader({ alg: "HS256" })
 		.setSubject("1")
+		.setJti(
+			testSessions.add(1, { admin: (options.role ?? "admin") === "admin" }),
+		)
 		.setIssuer(options.issuer ?? "the-achievers-backend")
 		.setAudience(options.audience ?? "the-achievers-api")
 		.setExpirationTime(options.expiresIn ?? "1h")
@@ -57,9 +60,10 @@ function setup() {
 		{ login: vi.fn() },
 		noCart,
 		secret,
+		testSessions,
 		undefined,
 		undefined,
-		{ service, jwtSecret: secret },
+		{ service, jwtSecret: secret, sessions: testSessions },
 	);
 	return { app, create };
 }
@@ -106,6 +110,24 @@ describe("POST /api/products", () => {
 		});
 		expect(response.headers.location).toBe("/api/products/test-product");
 		expect(response.headers["cache-control"]).toBe("no-store");
+	});
+
+	it("writes an audit log line with only the fixed fields", async () => {
+		const log = vi.spyOn(console, "log").mockImplementation(() => {});
+		const { app } = setup();
+		await request(app)
+			.post("/api/products")
+			.set("Authorization", `Bearer ${await token()}`)
+			.set("X-Forwarded-For", "203.0.113.7")
+			.send(input)
+			.expect(201);
+		expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual({
+			userId: "1",
+			action: "product.create",
+			target: "product:test-product",
+			timestamp: expect.any(String),
+			ip: "203.0.113.7",
+		});
 	});
 
 	it("generates distinct IDs even for products with the same name", async () => {

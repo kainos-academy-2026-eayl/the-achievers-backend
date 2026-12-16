@@ -111,8 +111,12 @@ ID in `sub`. The issuer is `the-achievers-backend` and audience is
 servers. Product creation and deletion require admin tokens; catalogue reads,
 registration, login and anonymous cart routes remain public. Protected routes
 verify signature, algorithm, issuer,
-audience, and expiry before trusting a token. Use HTTPS and login rate limiting
-before public deployment.
+audience, and expiry before trusting a token. Use HTTPS before public deployment.
+
+Failed logins are limited to 5 per email and 30 per client IP per 15 minutes
+(`429` with `Retry-After`); successful logins are not counted. The API trusts two
+proxy hops (its Container Apps ingress and the frontend server), so callers in
+front of it must forward the browser IP in `X-Forwarded-For`, as the frontend does.
 For an Express/Nunjucks frontend, keep the token in its server-side session rather
 than exposing it to browser scripts.
 
@@ -167,6 +171,33 @@ configured frontend origin allow the `Authorization` header.
 Run `npm test -- tests/productDeletion.test.ts tests/products.test.ts tests/requireAdmin.test.ts`.
 These isolated tests require no running database.
 
+## Admin backup and restore
+
+The deployed database is wiped on every restart or redeploy, so admins can
+download a backup and restore it afterwards. Both routes need an admin Bearer
+token (non-admins get `403`) and are written to the audit log.
+
+- `POST /api/admin/backup` with `{"passphrase":"..."}` (12–128 characters)
+  downloads users (with addresses and admin roles), products, carts, orders (with
+  items), Stripe payments and reservations, and reviews as an
+  `achievers-backup-<timestamp>.json` attachment.
+- `POST /api/admin/backup/restore` with `{"passphrase":"...","backup":<file contents>}`
+  restores it, up to 25 MB. A wrong passphrase or modified file returns `400`.
+  Downloads that would exceed this limit are refused with `422`, so every
+  backup that downloads can be restored.
+
+The file is encrypted with AES-256-GCM using a key derived from the passphrase
+with argon2id, because it contains password hashes. **A lost passphrase cannot
+be recovered.** Restore only runs on a freshly seeded database (just the seeded
+admin, the seeded products exactly as seeded with no catalogue edits, and no
+other users, addresses, carts, orders, Stripe payments or reviews) and returns
+`409` otherwise, so it cannot overwrite live data. Anything added since the last
+backup is lost on a wipe, so back up regularly. Store backups somewhere safe and
+never commit them; `achievers-backup-*.json` is git-ignored.
+
+Run `set -a; . ./.env; set +a; npm test -- tests/backup.test.ts`. The database
+tests create and drop their own temporary database.
+
 ## Local development
 
 Ensure `.env` has a valid `DATABASE_URL`, `PORT`, and `JWT_SECRET`, then start
@@ -219,6 +250,15 @@ ADMIN_PASSWORD='a-strong-password' npx prisma db seed
 Without `ADMIN_PASSWORD`, admin seeding is skipped while product seeding still
 runs.
 
+The seeded admin cannot use admin endpoints, or change its password through
+`PATCH /api/me/password` (`403`), until an operator with database access
+activates it with a new password. Activation also signs out every existing
+session for the account:
+
+```sh
+NEW_ADMIN_PASSWORD='another-strong-password' npm run activate-admin
+```
+
 ## Stripe sandbox checkout
 
 Account credit works without Stripe. Apply the database migration with
@@ -243,7 +283,6 @@ return to checkout and confirm cancellation. The backend checks Stripe for a
 pending payment when you return and checks overdue reservations every minute
 in case a webhook was missed. Do not disable
 Stripe while payments are pending.
-
 ## Running with Docker
 
 The [Dockerfile](./Dockerfile) builds the API as a multi-stage image
@@ -305,6 +344,27 @@ to keep dependencies current. Dependabot alerts for vulnerable dependencies appe
 repository's **Security → Dependabot** tab once a repo admin enables them under
 **Settings → Advanced Security**.
 
+## Security scan results (Security tab)
+
+Every scan in CI uploads its results to the repository's **Security → Code scanning** tab, so all open problems
+in the latest version of `main` are listed in one place. Filter by **Tool** or use the `category` to see one scanner.
+
+| Tool | What it checks | Category |
+| --- | --- | --- |
+| Gitleaks | Secrets committed to git history | `gitleaks` |
+| Trivy | Known vulnerabilities in npm dependencies (`package-lock.json`, including dev dependencies) | `trivy-dependencies` |
+| Trivy | Insecure Terraform and Dockerfile settings | `trivy-config` |
+| Checkov | Insecure Terraform, GitHub Actions and Dockerfile settings | `checkov` |
+| Trivy | Known vulnerabilities in the backend and frontend images | `trivy-backend-image`, `trivy-frontend-image` |
+| OWASP ZAP | Missing security headers and other issues in the running API | `zap-baseline` |
+
+- **Latest `main`:** the tab shows `main` by default. Alerts close automatically when a later scan no longer finds them.
+- **Pull requests:** new alerts a PR introduces appear on the PR as annotations and in a **Code scanning results** check.
+  Trivy scans only run on PRs with the `trivycheck` label, so other PRs report those configurations as missing.
+- **False positives:** dismiss the alert in the Security tab with a reason so it stays hidden.
+- ZAP findings are about URLs rather than files, so their location is the URL path (for example `api/products`).
+- Fork PRs can't upload results to the Security tab.
+
 ## Security scanning (OWASP ZAP)
 
 Every PR and push to `main` runs a **ZAP baseline scan** (the `ZAP baseline scan (report only)` job in CI).
@@ -314,6 +374,7 @@ issues such as missing security headers, cookie flags and information disclosure
 The scan is **report-only**: findings never fail the build or block a deploy.
 
 **Where to find the results**
+- **All findings:** the **Security → Code scanning** tab (filter by the `zap-baseline` category).
 - **Quick view:** open the workflow run in the Actions tab and select the ZAP job; the findings table is in the job summary.
 - **Full report:** download the `zap-report` artifact from the run and open `report_html.html` in a browser.
 

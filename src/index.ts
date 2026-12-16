@@ -1,5 +1,8 @@
 import "dotenv/config";
 import { createApp } from "./app";
+import { PrismaSessionRepository } from "./auth/sessionRepository";
+import { PrismaBackupRepository } from "./backup/backupRepository";
+import { BackupService } from "./backup/backupService";
 import { PrismaCartRepository } from "./cart/cartRepository";
 import { CartService } from "./cart/cartService";
 import { bootstrapDatabase } from "./databaseStartup";
@@ -17,9 +20,9 @@ import { PrismaResetPassRepository } from "./resetPass/resetPassRepository";
 import { ResetPassService } from "./resetPass/resetPassService";
 import { PrismaReviewRepository } from "./reviews/reviewRepository";
 import { ReviewService } from "./reviews/reviewService";
-import { seedDatabase } from "./seed";
 import { PrismaSafeWordHintRepository } from "./safeWordHint/safeWordHintRepository";
 import { SafeWordHintService } from "./safeWordHint/safeWordHintService";
+import { seedDatabase, seededAdminEmail, seededProducts } from "./seed";
 import { PrismaLoginRepository } from "./userLogin/loginRepository";
 import { LoginService } from "./userLogin/loginService";
 import { PrismaUserRepository } from "./userRegistration/userRepository";
@@ -41,12 +44,14 @@ if (process.env.BOOTSTRAP_DATABASE === "true") {
 	await bootstrapDatabase(process.env.DATABASE_URL);
 	await seedDatabase(prisma, process.env.ADMIN_PASSWORD);
 }
+const sessionRepository = new PrismaSessionRepository(prisma);
 const userService = new UserService(new PrismaUserRepository(prisma));
 const productRepository = new PrismaProductRepository(prisma);
 const productService = new ProductService(productRepository);
 const loginService = new LoginService(
 	new PrismaLoginRepository(prisma),
 	process.env.JWT_SECRET,
+	sessionRepository,
 );
 const cartService = new CartService(
 	new PrismaCartRepository(prisma),
@@ -60,24 +65,36 @@ const app = createApp(
 	loginService,
 	cartService,
 	process.env.JWT_SECRET,
+	sessionRepository,
 	process.env.FRONTEND_ORIGIN ?? "http://localhost:8000",
 	{
 		service: new ProfileService(new PrismaProfileRepository(prisma)),
 		jwtSecret: process.env.JWT_SECRET,
+		sessions: sessionRepository,
 	},
 	{
 		service: productService,
 		jwtSecret: process.env.JWT_SECRET,
+		sessions: sessionRepository,
 	},
 	{
 		service: orderService,
 		payments,
 		jwtSecret: process.env.JWT_SECRET,
+		sessions: sessionRepository,
 	},
 	new SafeWordHintService(new PrismaSafeWordHintRepository(prisma)),
 	new ResetPassService(new PrismaResetPassRepository(prisma)),
 	{
 		service: new ReviewService(new PrismaReviewRepository(prisma)),
+		jwtSecret: process.env.JWT_SECRET,
+		sessions: sessionRepository,
+	},
+	{
+		service: new BackupService(new PrismaBackupRepository(prisma), {
+			adminEmail: seededAdminEmail,
+			products: seededProducts,
+		}),
 		jwtSecret: process.env.JWT_SECRET,
 	},
 );

@@ -7,7 +7,12 @@ import { PrismaClient, type User } from "../src/generated/prisma/client";
 import { createRateLimiter } from "../src/rateLimit";
 import { PrismaSafeWordHintRepository } from "../src/safeWordHint/safeWordHintRepository";
 import { SafeWordHintService } from "../src/safeWordHint/safeWordHintService";
-import { emptyProfileFields, noCart, testJwtSecret } from "./helpers";
+import {
+	emptyProfileFields,
+	noCart,
+	testJwtSecret,
+	testSessions,
+} from "./helpers";
 
 const user: User = {
 	id: 1,
@@ -30,6 +35,7 @@ function createHintApp(
 		{ login: vi.fn() },
 		noCart,
 		testJwtSecret,
+		testSessions,
 		undefined,
 		undefined,
 		undefined,
@@ -145,6 +151,7 @@ describe("GET /api/safe-word-hint", () => {
 			{ login: vi.fn() },
 			noCart,
 			testJwtSecret,
+			testSessions,
 		);
 		const response = await request(app)
 			.get("/api/safe-word-hint")
@@ -165,6 +172,45 @@ describe("createRateLimiter", () => {
 		expect((await request(app).get("/")).status).toBe(204);
 		expect((await request(app).get("/")).status).toBe(429);
 		now = 1000;
+		expect((await request(app).get("/")).status).toBe(204);
+	});
+
+	it("does not count rejected requests when skipping successful ones", async () => {
+		const app = express();
+		let arrived = 0;
+		app.use((_req, _res, next) => {
+			arrived += 1;
+			next();
+		});
+		app.use(
+			createRateLimiter({
+				limit: 5,
+				windowMs: 60_000,
+				skipSuccessfulRequests: true,
+			}),
+		);
+		const held: Array<() => void> = [];
+		let holding = true;
+		app.get("/", (_req, res) => {
+			if (holding) held.push(() => res.sendStatus(204));
+			else res.sendStatus(204);
+		});
+
+		const responses = Array.from({ length: 10 }, () =>
+			request(app)
+				.get("/")
+				.then((response) => response.status),
+		);
+		await vi.waitFor(() => {
+			expect(arrived).toBe(10);
+			expect(held).toHaveLength(5);
+		});
+		holding = false;
+		for (const release of held) release();
+
+		expect((await Promise.all(responses)).sort()).toEqual([
+			204, 204, 204, 204, 204, 429, 429, 429, 429, 429,
+		]);
 		expect((await request(app).get("/")).status).toBe(204);
 	});
 });

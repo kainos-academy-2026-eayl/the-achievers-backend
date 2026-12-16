@@ -275,4 +275,4 @@ Click an answer to check it. Pick one before you open any of them.
 
 ---
 
-**Next:** That's the end of Exploitation. More labs coming soon.
+**Next:** [Lab 9, Burp Suite](09-burp.md)

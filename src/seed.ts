@@ -1,6 +1,6 @@
 import * as argon2 from "argon2";
 import adminSeed from "../prisma/admin.seed.json" with { type: "json" };
-import type { Prisma, PrismaClient } from "./generated/prisma/client";
+import type { Prisma, PrismaClient, Product } from "./generated/prisma/client";
 
 const products = [
 	{
@@ -157,6 +157,9 @@ const products = [
 	},
 ] satisfies Prisma.ProductCreateInput[];
 
+export const seededAdminEmail = adminSeed.email.trim().toLowerCase();
+export const seededProducts: readonly Product[] = products;
+
 export async function seedDatabase(
 	prisma: Pick<PrismaClient, "user" | "admin" | "product">,
 	adminPassword: string | undefined,
@@ -170,11 +173,33 @@ export async function seedDatabase(
 		const passwordHash = await argon2.hash(adminPassword, {
 			type: argon2.argon2id,
 		});
-		const email = adminSeed.email.trim().toLowerCase();
+		const email = seededAdminEmail;
+		// An admin created before KAN-58 may still use the seeded password; make
+		// them change it too.
+		const existing = await prisma.user.findUnique({
+			where: { email },
+			include: { admin: true },
+		});
+		if (existing && !existing.admin) {
+			throw new Error("Admin seed email belongs to a non-admin account");
+		}
+		const stillUsesSeededPassword =
+			existing !== null &&
+			(await argon2.verify(existing.passwordHash, adminPassword));
 		const user = await prisma.user.upsert({
 			where: { email },
-			update: { name: adminSeed.name, passwordHash },
-			create: { email, name: adminSeed.name, passwordHash },
+			// Never overwrite an existing admin's password: the seeded one must be
+			// changed on first login, and re-seeding on boot would restore it.
+			update: {
+				name: adminSeed.name,
+				...(stillUsesSeededPassword ? { mustChangePassword: true } : {}),
+			},
+			create: {
+				email,
+				name: adminSeed.name,
+				passwordHash,
+				mustChangePassword: true,
+			},
 		});
 		await prisma.admin.upsert({
 			where: { userId: user.id },

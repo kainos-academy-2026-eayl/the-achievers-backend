@@ -1,4 +1,5 @@
 import { type RequestHandler, Router } from "express";
+import { getClientIp, writeAuditLog } from "../auditLog";
 import { parseCreateProductDto } from "../dtos/createProductDto";
 import { parseUpdateProductDto } from "../dtos/updateProductDto";
 import { toProductResponseDto } from "../mappers/productMapper";
@@ -30,6 +31,12 @@ export function createProductsRouter(
 			res.status(404).json({ error: "Product not found" });
 			return;
 		}
+		writeAuditLog({
+			userId: String(res.locals.userId),
+			action: "product.delete",
+			target: `product:${req.params.id}`,
+			ip: getClientIp(req),
+		});
 		res.status(204).end();
 	});
 
@@ -52,6 +59,12 @@ export function createProductCreationRouter(
 			return;
 		}
 		const product = await productService.create(parsed.data);
+		writeAuditLog({
+			userId: String(res.locals.userId),
+			action: "product.create",
+			target: `product:${product.id}`,
+			ip: getClientIp(req),
+		});
 		res
 			.status(201)
 			.location(`/api/products/${encodeURIComponent(product.id)}`)
@@ -85,6 +98,12 @@ export function createProductUpdateRouter(
 			res.status(404).json({ error: "Product not found" });
 			return;
 		}
+		writeAuditLog({
+			userId: String(res.locals.userId),
+			action: "product.update",
+			target: `product:${product.id}`,
+			ip: getClientIp(req),
+		});
 		res.status(200).json(toProductResponseDto(product));
 	});
 	return router;

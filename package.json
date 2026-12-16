@@ -16,6 +16,7 @@
     "test": "vitest run",
     "migrate": "npx prisma migrate dev",
     "seed": "npx prisma db seed",
+    "activate-admin": "tsx prisma/activateAdmin.ts",
     "migrateExisting": "npx prisma migrate deploy"
   },
   "keywords": [],
@@ -39,9 +40,13 @@
     "argon2": "^0.45.1",
     "dotenv": "18.0.10",
     "express": "5.2.1",
+    "helmet": "^9.0.0",
     "jose": "^6.1.0",
     "pg": "^8.23.1",
     "prisma": "^7.10.1",
     "stripe": "^23.3.0"
+  },
+  "overrides": {
+    "effect": "3.22.6"
   }
 }
