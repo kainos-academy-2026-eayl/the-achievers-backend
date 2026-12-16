@@ -219,6 +219,31 @@ ADMIN_PASSWORD='a-strong-password' npx prisma db seed
 Without `ADMIN_PASSWORD`, admin seeding is skipped while product seeding still
 runs.
 
+## Stripe sandbox checkout
+
+Account credit works without Stripe. Apply the database migration with
+`npm run migrateExisting` and regenerate the Prisma client with `npm run prebuild`
+before using either checkout path.
+
+1. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and run `stripe login`
+   for the same sandbox as your API key.
+2. Keep this command running (adjust the backend port if needed):
+   `stripe listen --events checkout.session.completed,checkout.session.expired --forward-to http://localhost:3000/api/payments/stripe/webhook`
+3. In the backend's local `.env` only, set `STRIPE_SECRET_KEY` to the sandbox
+   secret key, `STRIPE_WEBHOOK_SECRET` to the signing secret printed by the listener,
+   and `FRONTEND_URL` to the origin where you signed in (normally `http://localhost:8000`).
+   Separate preview servers do not share login sessions.
+   Do not put credentials in `.env.example` or the frontend. Restart the backend.
+4. Sign in, add a product and select card checkout. Use a
+   [Stripe test card](https://docs.stripe.com/testing) on the hosted page.
+   Verify the order appears once and the credit balance does not change.
+
+The cart and stock are reserved for about 30 minutes. To change the cart,
+return to checkout and confirm cancellation. The backend checks Stripe for a
+pending payment when you return and checks overdue reservations every minute
+in case a webhook was missed. Do not disable
+Stripe while payments are pending.
+
 ## Running with Docker
 
 The [Dockerfile](./Dockerfile) builds the API as a multi-stage image
@@ -373,8 +398,7 @@ price to pence before multiplying by quantity.
 The shared backend rule is
 [`calculateShippingCostPence`](./src/shipping.ts), which takes a `bigint` subtotal
 in pence and an `isEmpty` flag (a non-empty cart with only zero-priced items
-still pays shipping). There are currently no checkout or order-total paths;
-future backend order totals must use this function to match the cart page.
+still pays shipping). Account credit and Stripe checkout use this same rule.
 No shipping zones, rates tables, or destination fields exist in the database,
 so this shipping change requires no migration.
 

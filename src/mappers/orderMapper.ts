@@ -7,6 +7,7 @@ export interface OrderResponseDto {
 	id: string;
 	reference: string;
 	status: string;
+	paymentMethod: string;
 	items: {
 		productId: string | null;
 		name: string;
@@ -34,6 +35,7 @@ export function toOrderResponseDto(order: OrderWithItems): OrderResponseDto {
 		id: order.id,
 		reference: order.reference,
 		status: order.status,
+		paymentMethod: order.paymentMethod,
 		items: order.items.map((item) => ({
 			productId: item.productId,
 			name: item.productName,

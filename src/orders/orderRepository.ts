@@ -1,3 +1,4 @@
+import { lockAvailableCart } from "../cart/cartRepository";
 import type { Prisma, PrismaClient } from "../generated/prisma/client";
 import type { CartItemWithProduct } from "../model/cartItemWithProduct";
 
@@ -20,6 +21,7 @@ export type OrderWithCustomer = Prisma.OrderGetPayload<{
 
 export interface NewOrder {
 	id: string;
+	paymentMethod: "credit" | "stripe";
 	reference: string;
 	userId: number;
 	subtotalPence: number;
@@ -30,7 +32,7 @@ export interface NewOrder {
 	city: string;
 	postcode: string;
 	items: {
-		productId: string;
+		productId: string | null;
 		productName: string;
 		unitPricePence: number;
 		quantity: number;
@@ -72,10 +74,7 @@ export class PrismaOrderRepository implements OrderRepository {
 	}
 
 	async lockCart(cartId: string): Promise<void> {
-		// Serialises concurrent checkouts of the same cart so stock is only taken once.
-		await this.prisma.$queryRaw`
-			SELECT 1 FROM "Cart" WHERE "id" = ${cartId}::uuid FOR UPDATE
-		`;
+		await lockAvailableCart(this.prisma, cartId);
 	}
 
 	findCartItems(cartId: string): Promise<CartItemWithProduct[]> {
