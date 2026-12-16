@@ -272,7 +272,9 @@ before using either checkout path.
 3. In the backend's local `.env` only, set `STRIPE_SECRET_KEY` to the sandbox
    secret key, `STRIPE_WEBHOOK_SECRET` to the signing secret printed by the listener,
    and `FRONTEND_URL` to the origin where you signed in (normally `http://localhost:8000`).
-   Separate preview servers do not share login sessions.
+   The local shops on `http://localhost:8000` and `http://localhost:4173` do
+   not share logins. When configured for either, Checkout uses the initiating
+   shop's origin for both return URLs. Other deployments use `FRONTEND_URL` only.
    Do not put credentials in `.env.example` or the frontend. Restart the backend.
 4. Sign in, add a product and select card checkout. Use a
    [Stripe test card](https://docs.stripe.com/testing) on the hosted page.
