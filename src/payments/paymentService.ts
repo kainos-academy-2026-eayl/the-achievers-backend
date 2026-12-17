@@ -4,6 +4,9 @@ import { OrderError } from "../errors/orderError";
 import type { StripePayment } from "../generated/prisma/client";
 import type { PaymentRepository } from "./paymentRepository";
 
+// The local preview and dev server have independent in-memory logins.
+const localShops = new Set(["http://localhost:8000", "http://localhost:4173"]);
+
 type Payments = Pick<
 	PaymentRepository,
 	"reserve" | "attach" | "active" | "find" | "overdue" | "finish"
@@ -21,9 +24,18 @@ export class PaymentService {
 		return this.payments.active(userId, cartId);
 	}
 
-	async checkout(userId: number, cartId: string, address: AddressDto) {
+	async checkout(
+		userId: number,
+		cartId: string,
+		address: AddressDto,
+		shopOrigin?: string,
+	) {
 		const payment = await this.payments.reserve(userId, cartId, address);
-		const returnUrl = `${this.origin}/checkout/stripe/${payment.id}`;
+		const returnOrigin =
+			localShops.has(this.origin) && shopOrigin && localShops.has(shopOrigin)
+				? shopOrigin
+				: this.origin;
+		const returnUrl = `${returnOrigin}/checkout/stripe/${payment.id}`;
 		try {
 			const session = await this.stripe.checkout.sessions.create(
 				{

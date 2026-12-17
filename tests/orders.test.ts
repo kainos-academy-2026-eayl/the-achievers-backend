@@ -44,7 +44,7 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 		paymentRepository,
 		stripe,
 		signingSecret,
-		"http://localhost:4173",
+		"http://localhost:8000",
 	);
 	const sessions = stripe.checkout.sessions;
 	vi.spyOn(sessions, "create").mockRejectedValue(
@@ -410,7 +410,7 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 
 	describe("Stripe Checkout", () => {
 		const path = "/api/payments/stripe";
-		async function start() {
+		async function start(origin?: string) {
 			const customer = await createUser();
 			await prisma.user.update({
 				where: { id: customer.id },
@@ -425,12 +425,12 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 				url: "https://checkout.stripe.com/c/pay/test",
 				expires_at: Math.ceil(Date.now() / 1000) + 1805,
 			});
-			await request(app)
+			const checkoutRequest = request(app)
 				.post(`${path}/checkout`)
 				.set("Authorization", customer.auth)
-				.set("X-Cart-Id", cartId)
-				.send({ shippingAddress })
-				.expect(201);
+				.set("X-Cart-Id", cartId);
+			if (origin) checkoutRequest.set("Origin", origin);
+			await checkoutRequest.send({ shippingAddress }).expect(201);
 			const payment = await prisma.stripePayment.findUniqueOrThrow({
 				where: { sessionId },
 			});
@@ -460,6 +460,25 @@ describeWithDatabase("orders API with PostgreSQL", () => {
 			} as const;
 			return { customer, cartId, stock, session, id: payment.id };
 		}
+
+		it.each([
+			["http://localhost:4173", "http://localhost:4173"],
+			["http://localhost:8000", "http://localhost:8000"],
+			["https://other.example", "http://localhost:8000"],
+		])(
+			"builds Stripe return URLs for the initiating shop %s",
+			async (origin, expected) => {
+				const { id } = await start(origin);
+				const url = `${expected}/checkout/stripe/${id}`;
+				expect(sessions.create).toHaveBeenLastCalledWith(
+					expect.objectContaining({
+						success_url: url,
+						cancel_url: `${url}/cancel`,
+					}),
+					expect.anything(),
+				);
+			},
+		);
 
 		function completed(session: object) {
 			const payload = JSON.stringify({
